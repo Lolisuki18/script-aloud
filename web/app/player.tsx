@@ -1,0 +1,157 @@
+import { type ReactNode, type Ref, useEffect, useImperativeHandle, useMemo, useState } from "react";
+import { SAMPLE_RATE } from "@/lib/audio";
+import { Engine, type Mode } from "@/lib/engine";
+import type { Cue } from "@/lib/script";
+import { type Clips, type Music, type Step, durationOf, stepAt } from "@/lib/timeline";
+
+const BARS = 140;
+const PEAKS_PER_SECOND = 50;
+
+export type PlayerHandle = { playCue(cue: number): void; toggle(): void; skip(by: number): void };
+
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+
+const peakCache = new WeakMap<Float32Array, Float32Array>();
+function peaksOf(clip: Float32Array): Float32Array {
+  let peaks = peakCache.get(clip);
+  if (!peaks) {
+    const size = SAMPLE_RATE / PEAKS_PER_SECOND;
+    peaks = new Float32Array(Math.ceil(clip.length / size));
+    for (let i = 0; i < clip.length; i++) peaks[Math.floor(i / size)] = Math.max(peaks[Math.floor(i / size)], Math.abs(clip[i]));
+    peakCache.set(clip, peaks);
+  }
+  return peaks;
+}
+
+export function Player(props: {
+  ref: Ref<PlayerHandle>;
+  steps: Step[];
+  clips: Clips;
+  cues: Cue[];
+  colors: string[];
+  music: Music | null;
+  volume: number;
+  isRecording: boolean;
+  /** Playback is starting at this line, so its recording is needed first. */
+  onNeed(cue: number): void;
+  /** Called on every frame. `cue` is -1 when nothing is playing. */
+  onTime(cue: number, ratio: number): void;
+  children: ReactNode;
+}) {
+  const { ref, steps, clips, cues, colors, music, volume, isRecording, onNeed, onTime, children } = props;
+  const [engine] = useState(() => new Engine());
+  const [mode, setMode] = useState<Mode>("idle");
+  const [time, setTime] = useState(0);
+  const duration = durationOf(steps);
+
+  useEffect(() => {
+    engine.onMode = setMode; // eslint-disable-line react-hooks/immutability -- the engine lives outside React
+    return () => engine.close();
+  }, [engine]);
+  useEffect(() => engine.update({ steps, clips, music, volume }), [engine, steps, clips, music, volume]);
+  // Recording was stopped or failed, so the line we wait for is not coming.
+  useEffect(() => {
+    // Ask the engine, not `mode`: the last line may have arrived and started in this same update.
+    if (engine.mode === "waiting" && !isRecording) engine.pause();
+  }, [engine, mode, isRecording]);
+
+  useEffect(() => {
+    let frame = 0;
+    const show = () => {
+      const now = engine.time;
+      const step = steps[engine.step];
+      setTime((t) => (Math.abs(t - now) < 0.1 && engine.mode === "playing" ? t : now));
+      if (step) onTime(step.cue, Math.min(1, Math.max(0, (now - step.start) / step.length)));
+      if (engine.mode === "playing") frame = requestAnimationFrame(show);
+      else if (engine.mode === "idle" && now === 0) onTime(-1, 0);
+    };
+    show();
+    return () => cancelAnimationFrame(frame);
+  }, [engine, mode, steps, onTime]);
+
+  function play(step: number, offset?: number) {
+    engine.play(step, offset);
+    if (steps.some((s) => !clips[s.key])) onNeed(steps[step]?.cue ?? 0);
+  }
+  const toggle = () => (mode === "idle" ? play(engine.step) : engine.pause());
+  function seek(to: number) {
+    engine.seek(to);
+    if (engine.mode === "waiting") onNeed(steps[engine.step].cue);
+    setTime(engine.time);
+  }
+
+  useImperativeHandle(ref, () => ({
+    toggle,
+    playCue: (cue) => play(Math.max(0, steps.findIndex((s) => s.cue === cue)), 0),
+    skip: (by) => {
+      const step = steps[Math.min(steps.length - 1, Math.max(0, engine.step + by))];
+      if (step) seek(step.start - step.gap);
+    },
+  }));
+
+  const bars = useMemo(() => {
+    const size = duration / BARS;
+    const raw = Array.from({ length: BARS }, (_, i) => {
+      const from = i * size;
+      const step = steps[stepAt(steps, from + size / 2)];
+      const clip = step && clips[step.key];
+      if (!clip) return { peak: 0, color: "#ffffff" };
+      const peaks = peaksOf(clip);
+      let peak = 0;
+      const first = Math.max(0, Math.floor((from - step.start) * PEAKS_PER_SECOND));
+      const last = Math.min(peaks.length, (from + size - step.start) * PEAKS_PER_SECOND);
+      for (let k = first; k < last; k++) peak = Math.max(peak, peaks[k]);
+      return { peak, color: colors[step.cue] };
+    });
+    const loudest = Math.max(...raw.map((b) => b.peak), 0.01);
+    return raw.map((b) => ({ color: b.color, height: Math.max(4, (b.peak / loudest) * 40) }));
+  }, [steps, clips, colors, duration]);
+
+  const current = mode === "idle" ? undefined : cues[steps[stepAt(steps, time)]?.cue];
+  return (
+    <>
+      {current?.translation && (
+        <p className="text-center text-balance">
+          <span className="font-semibold">{current.text}</span>
+          <br />
+          <span className="text-white/75">{current.translation}</span>
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <button type="button" onClick={toggle} className="w-28 rounded-md bg-[#ffe14d] py-3 font-semibold text-[#16212c] hover:bg-[#ffeb85]">
+          {mode === "idle" ? "Nghe" : mode === "waiting" ? "Đang chờ…" : "Tạm dừng"}
+        </button>
+        <div className="relative order-last h-11 w-full rounded-sm has-focus-visible:outline-3 has-focus-visible:outline-white sm:order-0 sm:w-auto sm:flex-1">
+          <svg aria-hidden viewBox={`0 0 ${BARS} 44`} preserveAspectRatio="none" className="size-full">
+            {bars.map((bar, i) => (
+              <rect
+                key={i}
+                x={i + 0.15}
+                y={22 - bar.height / 2}
+                width={0.7}
+                height={bar.height}
+                fill={bar.color}
+                opacity={(i + 0.5) / BARS <= time / duration ? 1 : 0.4}
+              />
+            ))}
+          </svg>
+          <input
+            type="range"
+            aria-label="Vị trí phát"
+            aria-valuetext={`${clock(time)} trên ${clock(duration)}`}
+            min={0}
+            max={duration}
+            step={0.1}
+            value={time}
+            onChange={(e) => seek(Number(e.target.value))}
+            className="absolute inset-0 size-full cursor-pointer opacity-0"
+          />
+        </div>
+        <p className="text-sm tabular-nums">
+          {clock(time)} / {clock(duration)}
+        </p>
+        <div className="ml-auto flex gap-2">{children}</div>
+      </div>
+    </>
+  );
+}
