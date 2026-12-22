@@ -1,0 +1,151 @@
+import { SAMPLE_RATE } from "./audio";
+import type { Clips, Music, Step } from "./timeline";
+
+export type Mode = "idle" | "playing" | "waiting";
+type Score = { steps: Step[]; clips: Clips; music: Music | null; volume: number };
+
+/** Plays one line after another, so listening can start before every line is recorded. */
+export class Engine {
+  mode: Mode = "idle";
+  step = 0;
+  onMode: (mode: Mode) => void = () => {};
+  private offset = 0; // seconds into the step, counting the silence before the line
+  private key = "";
+  private startedAt = 0;
+  private score: Score = { steps: [], clips: {}, music: null, volume: 0 };
+  private context?: AudioContext;
+  private source?: AudioBufferSourceNode;
+  private music?: { source: AudioBufferSourceNode; gain: GainNode };
+
+  update(score: Score) {
+    const before = this.score;
+    this.score = score;
+    if (this.step >= score.steps.length) this.seek(0);
+    const key = score.steps[this.step]?.key;
+    if (this.mode === "waiting" && score.clips[key]) this.play();
+    if (this.mode !== "playing") return;
+    if (key !== this.key) this.pause(); // the line being read was changed
+    else if (score.music !== before.music) this.startMusic();
+    else if (score.volume !== before.volume) this.duck();
+  }
+
+  /** Where we are, in seconds of the whole timeline. */
+  get time(): number {
+    const step = this.score.steps[this.step];
+    if (!step) return 0;
+    const offset = this.mode === "playing" ? this.context!.currentTime - this.startedAt : this.offset;
+    return step.start - step.gap + Math.min(Math.max(0, offset), step.gap + step.length);
+  }
+
+  play(step = this.step, offset = this.offset) {
+    // Created on a click, because browsers keep sound off until then.
+    if (!this.context) {
+      // iPhones otherwise mute the page together with the ringer.
+      const session = (navigator as { audioSession?: { type: string } }).audioSession;
+      if (session) session.type = "playback";
+      this.context = new AudioContext();
+    }
+    void this.context.resume();
+    this.silence();
+    const next = this.score.steps[step];
+    if (!next) {
+      this.step = this.offset = 0;
+      this.stopMusic();
+      void this.context.suspend();
+      return this.setMode("idle");
+    }
+    this.step = step;
+    this.offset = offset;
+    const clip = this.score.clips[next.key];
+    if (!clip) return this.setMode("waiting");
+
+    const buffer = this.context.createBuffer(1, clip.length, SAMPLE_RATE);
+    buffer.copyToChannel(clip, 0);
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    source.connect(this.context.destination);
+    source.onended = () => this.source === source && this.play(step + 1, 0);
+    source.start(this.context.currentTime + Math.max(0, next.gap - offset), Math.max(0, offset - next.gap));
+    this.source = source;
+    this.key = next.key;
+    this.startedAt = this.context.currentTime - offset;
+    this.setMode("playing");
+    if (this.score.music && !this.music) this.startMusic();
+    this.duck();
+  }
+
+  pause() {
+    const { steps } = this.score;
+    const step = steps[this.step];
+    this.offset = step ? this.time - (step.start - step.gap) : 0;
+    this.silence();
+    this.stopMusic();
+    void this.context?.suspend();
+    this.setMode("idle");
+  }
+
+  seek(time: number) {
+    const { steps } = this.score;
+    const step = Math.max(0, steps.findIndex((s) => time < s.start + s.length));
+    const offset = steps[step] ? Math.max(0, time - (steps[step].start - steps[step].gap)) : 0;
+    if (this.mode !== "idle" && steps.length) {
+      this.stopMusic();
+      return this.play(step, offset);
+    }
+    this.step = step;
+    this.offset = offset;
+  }
+
+  close() {
+    this.silence();
+    void this.context?.close();
+    this.context = this.music = undefined;
+    this.mode = "idle";
+  }
+
+  private setMode(mode: Mode) {
+    this.mode = mode;
+    this.onMode(mode);
+  }
+
+  private silence() {
+    const source = this.source;
+    this.source = undefined;
+    source?.stop();
+  }
+
+  private startMusic() {
+    this.stopMusic();
+    const { music } = this.score;
+    if (!music || !this.context) return;
+    const buffer = this.context.createBuffer(1, music.audio.length, SAMPLE_RATE);
+    buffer.copyToChannel(Float32Array.from(music.audio), 0);
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = this.context.createGain();
+    gain.gain.value = 0;
+    source.connect(gain).connect(this.context.destination);
+    source.start(0, this.time % buffer.duration);
+    this.music = { source, gain };
+    this.duck();
+  }
+
+  private stopMusic() {
+    this.music?.source.stop();
+    this.music = undefined;
+  }
+
+  /** The same dip under speech that addMusic() writes into the exported file. */
+  private duck() {
+    const step = this.score.steps[this.step];
+    if (!this.music || !step) return;
+    const { gain } = this.music.gain;
+    const { volume } = this.score;
+    const speech = this.startedAt + step.gap;
+    gain.cancelScheduledValues(0);
+    gain.setTargetAtTime(volume, this.context!.currentTime, 0.15);
+    gain.setTargetAtTime(volume * 0.35, Math.max(this.context!.currentTime, speech - 0.2), 0.15);
+    gain.setTargetAtTime(volume, Math.max(this.context!.currentTime, speech + step.length), 0.15);
+  }
+}
