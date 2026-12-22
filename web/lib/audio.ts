@@ -148,6 +148,17 @@ export function encodeWav(audio: Float32Array): Blob {
   return new Blob([header, pcm], { type: "audio/wav" });
 }
 
+/** Let the page respond during long work. Unlike setTimeout, this does not slow down in a background tab. */
+export const breathe = () =>
+  new Promise<void>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+
 export async function encodeMp3(audio: Float32Array): Promise<Blob> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const encoder = new Mp3Encoder(1, SAMPLE_RATE, 96);
@@ -155,7 +166,7 @@ export async function encodeMp3(audio: Float32Array): Promise<Blob> {
   const chunks: BlobPart[] = [];
   for (let i = 0; i < pcm.length; i += 1152 * 200) {
     chunks.push(new Uint8Array(encoder.encodeBuffer(pcm.subarray(i, i + 1152 * 200))));
-    await new Promise((resolve) => setTimeout(resolve)); // keep the page responsive
+    await breathe();
   }
   chunks.push(new Uint8Array(encoder.flush()));
   return new Blob(chunks, { type: "audio/mpeg" });

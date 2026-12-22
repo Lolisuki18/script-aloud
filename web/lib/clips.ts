@@ -1,0 +1,61 @@
+/** Keeps recordings between visits, as 16-bit sound in IndexedDB. */
+const STORE = "clips";
+const MAX_BYTES = 500e6; // about 3 hours of speech
+
+type Saved = { key: string; pcm: Int16Array<ArrayBuffer>; bytes: number; used: number };
+
+let opening: Promise<IDBDatabase> | undefined;
+const open = () =>
+  (opening ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open("script-aloud", 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore(STORE, { keyPath: "key" }).createIndex("used", ["used", "bytes"]);
+    };
+    request.onsuccess = () => {
+      resolve(request.result);
+      dropOldest(request.result);
+    };
+    request.onerror = () => reject(request.error);
+  }));
+
+/** Newest first, delete everything past the limit. */
+function dropOldest(db: IDBDatabase) {
+  const store = db.transaction(STORE, "readwrite").objectStore(STORE);
+  const cursor = store.index("used").openKeyCursor(null, "prev");
+  let total = 0;
+  cursor.onsuccess = () => {
+    const at = cursor.result;
+    if (!at) return;
+    total += (at.key as [number, number])[1];
+    if (total > MAX_BYTES) store.delete(at.primaryKey);
+    at.continue();
+  };
+}
+
+/** Storage can be blocked or full. Then lines are simply read again next time. */
+export async function loadClip(key: string): Promise<Float32Array<ArrayBuffer> | undefined> {
+  try {
+    const store = (await open()).transaction(STORE, "readwrite").objectStore(STORE);
+    const saved = await new Promise<Saved | undefined>((resolve, reject) => {
+      const request = store.get(key);
+      request.onsuccess = () => {
+        if (request.result) store.put({ ...request.result, used: Date.now() });
+        resolve(request.result);
+      };
+      request.onerror = () => reject(request.error);
+    });
+    return saved && Float32Array.from(saved.pcm, (x) => x / 32767);
+  } catch {
+    return undefined;
+  }
+}
+
+export async function saveClip(key: string, audio: Float32Array) {
+  const pcm = Int16Array.from(audio, (x) => Math.max(-1, Math.min(1, x)) * 32767);
+  try {
+    const store = (await open()).transaction(STORE, "readwrite").objectStore(STORE);
+    store.put({ key, pcm, bytes: pcm.byteLength, used: Date.now() } satisfies Saved);
+  } catch (e) {
+    console.warn("Could not save this recording", e);
+  }
+}
