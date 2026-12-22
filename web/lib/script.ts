@@ -9,6 +9,8 @@ export type Cue = {
   end: number;
   /** Seconds of silence asked for before this line with [nghỉ 2s]. */
   pause: number;
+  /** Shown with the line but not read. Written after " // ". */
+  translation?: string;
 };
 
 export type Lang = "vi" | "en" | "es" | "fr" | "it" | "pt" | "hi";
@@ -78,6 +80,24 @@ export function splitSentences(text: string, max: number, minWords = 1): [number
 
 const PAUSE = /\[(?:nghỉ|pause)\s+(\d+(?:[.,]\d+)?)\s*s?\]/giu;
 const MAX_PAUSE = 30;
+const TRANSLATION = /\s\/\/(?:\s+(.*))?$/;
+
+const CHAPTER =
+  /^\s*(?:#{1,3}\s+\S|(?:chương|phần|hồi|tập|chapter|part|episode)\s+(?:\d+|[ivxlc]+|một|hai|ba|bốn|năm|sáu|bảy|tám|chín|mười|one|two|three|four|five|six|seven|eight|nine|ten)(?![\p{L}\p{N}]))/iu;
+/** "# Mở đầu" or "Chương 1: Mưa". Long rows and full sentences are ordinary text. */
+export const isChapter = (line: string) => line.length <= 80 && CHAPTER.test(line) && (/^\s*#/.test(line) || !/[.,;]\s*$/.test(line));
+
+/** Chapters as ranges of cues. Lines before the first heading are a chapter without a title. */
+export function chapters(script: string, cues: Cue[]): { title: string; from: number; to: number }[] {
+  const starts: { title: string; from: number }[] = [];
+  let at = 0;
+  for (const line of script.split("\n")) {
+    if (isChapter(line)) starts.push({ title: line.replace(/^\s*#+/, "").trim(), from: cues.filter((c) => c.start < at).length });
+    at += line.length + 1;
+  }
+  if (starts.length && starts[0].from > 0) starts.unshift({ title: "", from: 0 });
+  return starts.map((c, i) => ({ ...c, to: starts[i + 1]?.from ?? cues.length })).filter((c) => c.to > c.from);
+}
 
 /** "Lan: Chào anh!" is a line for Lan. A line without a name belongs to the narrator.
  *  With `oneVoice` the narrator reads everything, names included. */
@@ -86,15 +106,26 @@ export function parseScript(script: string, oneVoice = false): Cue[] {
   let pause = 0;
   let lineStart = 0;
   for (const line of script.split("\n")) {
-    const name = oneVoice ? null : line.match(/^\s*([\p{L}\p{N}][\p{L}\p{M}\p{N} ]{0,29}?)\s*:\s+/u);
-    const isNameOnly = !oneVoice && /^\s*[\p{L}\p{M}\p{N} ]{1,30}:\s*$/u.test(line); // still being typed
-    const offset = name ? name[0].length : 0;
+    const isHeading = isChapter(line);
+    const noNames = oneVoice || isHeading;
+    const translation = line.match(TRANSLATION);
+    const body = line.slice(0, translation?.index);
+    const name = noNames ? null : line.match(/^\s*([\p{L}\p{N}][\p{L}\p{M}\p{N} ]{0,29}?)\s*:\s+/u);
+    const isNameOnly = !noNames && /^\s*[\p{L}\p{M}\p{N} ]{1,30}:\s*$/u.test(line); // still being typed
+    const offset = name?.[0].length ?? (isHeading ? line.match(/^\s*#*/)![0].length : 0);
 
     const read = (from: number, to: number) => {
       const push = (start: number, end: number) => {
         const text = line.slice(start, end);
         if (!/[\p{L}\p{N}]/u.test(text)) return;
-        cues.push({ speaker: name?.[1] ?? NARRATOR, text, start: lineStart + start, end: lineStart + end, pause });
+        cues.push({
+          speaker: name?.[1] ?? NARRATOR,
+          text,
+          start: lineStart + start,
+          end: lineStart + end,
+          pause,
+          ...(translation?.[1] && { translation: translation[1].trim() }),
+        });
         pause = 0;
       };
       // Merge sentences up to MAX_CUE, so a line is only cut when it is really long.
@@ -110,12 +141,12 @@ export function parseScript(script: string, oneVoice = false): Cue[] {
     };
 
     let at = offset;
-    for (const tag of line.matchAll(PAUSE)) {
+    for (const tag of body.matchAll(PAUSE)) {
       if (!isNameOnly) read(at, tag.index);
       pause += Math.min(MAX_PAUSE, Number(tag[1].replace(",", ".")));
       at = tag.index + tag[0].length;
     }
-    if (!isNameOnly) read(at, line.length);
+    if (!isNameOnly) read(at, body.length);
     lineStart += line.length + 1;
   }
   return cues;
@@ -139,24 +170,4 @@ export function applyReadings(text: string, readings: Map<string, string>): stri
   const escaped = longestFirst.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   const pattern = new RegExp(`(?<![\\p{L}\\p{N}])(?:${escaped.join("|")})(?![\\p{L}\\p{N}])`, "giu");
   return text.normalize("NFC").replace(pattern, (word) => readings.get(word.toLowerCase()) ?? word);
-}
-
-/** Subtitles. Long lines are cut into sentences, timed by their share of the letters. */
-export function toSrt(cues: Cue[], starts: number[], lengths: number[]): string {
-  const stamp = (seconds: number) => {
-    const ms = Math.round(seconds * 1000);
-    const pad = (n: number, size = 2) => String(Math.floor(n)).padStart(size, "0");
-    return `${pad(ms / 3_600_000)}:${pad((ms / 60_000) % 60)}:${pad((ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
-  };
-  const rows = cues.flatMap((cue, i) => {
-    const pieces = splitSentences(cue.text, 84).map(([a, b]) => cue.text.slice(a, b));
-    const letters = pieces.reduce((n, p) => n + p.length, 0);
-    let read = 0;
-    return pieces.map((piece) => {
-      const from = starts[i] + (read / letters) * lengths[i];
-      read += piece.length;
-      return `${stamp(from)} --> ${stamp(starts[i] + (read / letters) * lengths[i])}\n${piece}\n`;
-    });
-  });
-  return rows.map((row, i) => `${i + 1}\n${row}`).join("\n");
 }

@@ -3,10 +3,11 @@ import type { SpeechRequest, WorkerMessage } from "./tts.worker";
 
 type Pending = { resolve(audio: Float32Array<ArrayBuffer>): void; reject(error: Error): void };
 
-/** Runs the models in a worker. Call `say` for one line at a time. */
+/** Runs the models in a worker, one line at a time. */
 export function useSpeech() {
   const worker = useRef<Worker>(null);
   const pending = useRef<Pending>(null);
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [download, setDownload] = useState<{ loaded: number; total: number } | null>(null);
 
   useEffect(
@@ -17,7 +18,7 @@ export function useSpeech() {
     [],
   );
 
-  const say = useCallback((request: SpeechRequest) => {
+  const ask = useCallback((request: SpeechRequest) => {
     if (!worker.current) {
       const w = new Worker(new URL("./tts.worker.ts", import.meta.url), { type: "module" });
       w.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
@@ -40,6 +41,16 @@ export function useSpeech() {
       worker.current!.postMessage(request);
     });
   }, []);
+
+  // Another script may still be waiting for its last line.
+  const say = useCallback(
+    (request: SpeechRequest) => {
+      const answer = queue.current.then(() => ask(request));
+      queue.current = answer.catch(() => {});
+      return answer;
+    },
+    [ask],
+  );
 
   return { say, download };
 }

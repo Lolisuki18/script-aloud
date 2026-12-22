@@ -1,0 +1,105 @@
+import { SAMPLE_RATE, addMusic, arrange } from "./audio.ts";
+import { type Cue, splitSentences } from "./script.ts";
+
+export type Clips = Record<string, Float32Array<ArrayBuffer>>;
+/** One line being read once. A line that repeats has several steps. All times are in seconds. */
+export type Step = {
+  cue: number;
+  key: string;
+  /** Silence before the line. */
+  gap: number;
+  start: number;
+  length: number;
+};
+export type Study = {
+  /** How many times each line is read. */
+  repeat: number;
+  /** Leave time after each line to say it yourself. */
+  shadow: boolean;
+  slow: boolean;
+};
+
+const LETTERS_PER_SECOND = 14;
+
+/** Lines without a recording yet get an estimated length, so the whole script can be shown at once. */
+export function buildSteps(cues: Cue[], keys: string[], clips: Clips, gap: number, study: Study): Step[] {
+  const steps: Step[] = [];
+  let end = 0;
+  let echo = 0;
+  cues.forEach((cue, i) => {
+    const clip = clips[keys[i]];
+    const length = clip ? clip.length / SAMPLE_RATE : cue.text.length / LETTERS_PER_SECOND;
+    for (let n = 0; n < study.repeat; n++) {
+      const silence = (n ? 0 : cue.pause) + (steps.length ? gap : 0) + echo;
+      steps.push({ cue: i, key: keys[i], gap: silence, start: end + silence, length });
+      end += silence + length;
+      echo = study.shadow ? length : 0;
+    }
+  });
+  return steps;
+}
+
+export const durationOf = (steps: Step[]) => {
+  const last = steps.at(-1);
+  return last ? last.start + last.length : 0;
+};
+
+/** The step that covers a moment. The silence before a line belongs to that line. */
+export function stepAt(steps: Step[], time: number): number {
+  const i = steps.findIndex((s) => time < s.start + s.length);
+  return i < 0 ? Math.max(0, steps.length - 1) : i;
+}
+
+export type Music = { name: string; audio: Float32Array };
+
+/** The finished recording. `only` keeps the lines of some cues and leaves silence for the rest. */
+export function render(steps: Step[], clips: Clips, music: Music | null, volume: number, only?: (cue: number) => boolean) {
+  const parts = steps.map((s) => (!only || only(s.cue) ? clips[s.key] : new Float32Array(clips[s.key].length)));
+  const { audio } = arrange(parts, steps.map((s) => s.gap));
+  if (!music) return audio;
+  return addMusic(audio, music.audio, steps.map((s) => s.start), steps.map((s) => s.length), volume);
+}
+
+/** Move a run of steps to the start of its own recording. */
+export function cutSteps(steps: Step[], from: number, to: number): Step[] {
+  const part = steps.filter((s) => s.cue >= from && s.cue < to);
+  if (!part.length) return [];
+  const shift = part[0].start;
+  return part.map((s, i) => ({ ...s, gap: i ? s.gap : 0, start: s.start - shift }));
+}
+
+export type Subtitle = { cue: number; from: number; to: number; text: string; translation?: string };
+
+/** Long lines are cut into sentences, timed by their share of the letters. */
+export function subtitles(cues: Cue[], steps: Step[]): Subtitle[] {
+  const cut = (text: string) => splitSentences(text, 84).map(([a, b]) => text.slice(a, b));
+  return steps.flatMap(({ cue, start, length }) => {
+    const { text, translation } = cues[cue];
+    const pieces = cut(text);
+    const translated = translation ? cut(translation) : [];
+    const letters = pieces.reduce((n, p) => n + p.length, 0);
+    let read = 0;
+    return pieces.map((piece, i) => {
+      const from = start + (read / letters) * length;
+      read += piece.length;
+      return {
+        cue,
+        from,
+        to: start + (read / letters) * length,
+        text: piece,
+        translation: translated.length === pieces.length ? translated[i] : translation,
+      };
+    });
+  });
+}
+
+export function toSrt(subs: Subtitle[]): string {
+  const stamp = (seconds: number) => {
+    const ms = Math.round(seconds * 1000);
+    const pad = (n: number, size = 2) => String(Math.floor(n)).padStart(size, "0");
+    return `${pad(ms / 3_600_000)}:${pad((ms / 60_000) % 60)}:${pad((ms / 1000) % 60)},${pad(ms % 1000, 3)}`;
+  };
+  return subs
+    .map((s, i) => `${i + 1}\n${stamp(s.from)} --> ${stamp(s.to)}\n${s.text}\n${s.translation ? `${s.translation}\n` : ""}`)
+    .join("\n");
+}
