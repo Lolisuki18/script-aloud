@@ -1,17 +1,28 @@
 @import "tailwindcss";
 
+@theme {
+  --color-desk: light-dark(#e6ebef, #10171e);
+  --color-paper: light-dark(#ffffff, #1a242e);
+  --color-ink: light-dark(#16212c, #e8edf1);
+  --color-faded: light-dark(#566370, #9dabb8);
+  --color-rule: light-dark(#cfd7de, #35424f);
+  --color-bar: light-dark(#16212c, #080c10);
+  --color-alert: light-dark(#a3174f, #ff9fc6);
+}
+
 @theme inline {
-  --color-desk: #e6ebef;
-  --color-paper: #ffffff;
-  --color-ink: #16212c;
-  --color-faded: #566370;
-  --color-rule: #cfd7de;
   --font-sans: var(--font-body);
   --font-display: var(--font-display);
 }
 
 :root {
+  color-scheme: light dark;
+}
+:root[data-theme="light"] {
   color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
 }
 
 body {
@@ -30,11 +41,21 @@ body {
   outline: none;
 }
 
+/* Light text is unreadable on a bright marker, so the marker dims on dark paper. */
+.stroke,
+.name-mark {
+  --solid: light-dark(var(--marker), color-mix(in srgb, var(--marker) 38%, #1a242e));
+}
+
+.name-mark {
+  background-color: var(--solid);
+}
+
 /* A stroke of highlighter that runs along the text, across line breaks. --marker is the speaker's colour. */
 .stroke {
   --read: 0%;
-  background-color: color-mix(in srgb, var(--marker) var(--tint, 0%), transparent);
-  background-image: linear-gradient(var(--marker), var(--marker));
+  background-color: color-mix(in srgb, var(--solid) var(--tint, 0%), transparent);
+  background-image: linear-gradient(var(--solid), var(--solid));
   background-repeat: no-repeat;
   background-size: var(--read) 100%;
   border-radius: 2px;
@@ -50,12 +71,13 @@ body {
 
 @keyframes breathe {
   to {
-    background-color: color-mix(in srgb, var(--marker) 55%, transparent);
+    background-color: color-mix(in srgb, var(--solid) 55%, transparent);
   }
 }
 
 .headline-stroke {
-  --marker: #ffe14d;
+  --solid: #ffe14d;
+  color: #16212c;
   --read: 100%;
   padding-inline: 0.12em;
   animation: draw 0.9s 0.25s cubic-bezier(0.6, 0, 0.2, 1) backwards;
@@ -63,6 +85,7 @@ body {
 
 @keyframes draw {
   from {
+    color: inherit;
     background-size: 0% 100%;
   }
 }

@@ -1,0 +1,26 @@
+import { type ReactNode, useEffect, useRef } from "react";
+
+/** A modal sheet. It is mounted when open, and asks the parent to close it. */
+export function Dialog({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current!.showModal(), []);
+  return (
+    <dialog
+      ref={dialog}
+      aria-label={title}
+      onClose={onClose}
+      onClick={(e) => e.target === e.currentTarget && dialog.current!.close()}
+      className="m-auto max-h-[85dvh] w-[min(30rem,calc(100vw-2rem))] overflow-hidden rounded-md bg-paper text-ink shadow-xl backdrop:bg-black/50"
+    >
+      <div className="flex max-h-[85dvh] flex-col">
+        <div className="flex items-center justify-between gap-4 border-b border-rule px-5 py-4">
+          <h2 className="font-display text-lg font-bold">{title}</h2>
+          <button type="button" onClick={() => dialog.current!.close()} className="rounded-sm text-sm font-medium underline underline-offset-4">
+            Đóng
+          </button>
+        </div>
+        <div className="overflow-y-auto px-5 py-4">{children}</div>
+      </div>
+    </dialog>
+  );
+}
