@@ -1,12 +1,13 @@
 "use client";
 
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from "react";
-import { SAMPLE_RATE, encodeMp3, encodeWav, join } from "@/lib/audio";
-import { type Cue, NARRATOR, VOICES, defaultCast, parseScript } from "@/lib/script";
+import { type CSSProperties, type ReactNode, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { SAMPLE_RATE, addMusic, arrange, decodeMusic, encodeMp3, encodeWav } from "@/lib/audio";
+import { castDialogue, defaultCast } from "@/lib/casting";
+import { type Role, loadWork, saveWork } from "@/lib/saved";
+import { type Cue, LANGS, type Lang, NARRATOR, VOICES, applyReadings, parseReadings, parseScript, toSrt } from "@/lib/script";
 import { useSpeech } from "@/lib/use-speech";
 
 const MARKERS = ["#ffe14d", "#8debb0", "#ff9fc6", "#8fd0ff", "#ffb672", "#c7b2ff"];
-const GAP = 0.35;
 const BARS = 140;
 
 const SAMPLE = `Quán cà phê nhỏ, 7 giờ tối. Mưa vừa tạnh.
@@ -17,19 +18,21 @@ John: Excuse me, is this seat taken?
 Lan: Dạ không, mời anh ngồi ạ.
 John: Thank you! This place smells wonderful.`;
 
-type Role = { voice: string; speed: number };
 type Clips = Record<string, Float32Array<ArrayBuffer>>;
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 const megabytes = (bytes: number) => Math.round(bytes / 1e6);
 
 export function Studio() {
-  const [script, setScript] = useState(SAMPLE);
-  const [edits, setEdits] = useState<Record<string, Partial<Role>>>({
-    Lan: { voice: "vi_nu6_nam" },
-    Nam: { voice: "vi_nam1_bac" },
-    John: { voice: "am_michael" },
-  });
+  const [saved] = useState(loadWork);
+  const [script, setScript] = useState(saved.script ?? SAMPLE);
+  const [oneVoice, setOneVoice] = useState(saved.oneVoice ?? false);
+  const [edits, setEdits] = useState(saved.edits ?? {});
+  const [readings, setReadings] = useState(saved.readings ?? "");
+  const [gap, setGap] = useState(saved.gap ?? 0.35);
+  const [music, setMusic] = useState<{ name: string; audio: Float32Array } | null>(null);
+  const [volume, setVolume] = useState(0.3);
+  const [castNote, setCastNote] = useState<{ text: string; before?: string } | null>(null);
   const [clips, setClips] = useState<Clips>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -37,9 +40,12 @@ export function Studio() {
   const stopped = useRef(false);
   const { say, download } = useSpeech();
 
-  const cues = useMemo(() => parseScript(script), [script]);
+  useEffect(() => saveWork({ script, oneVoice, edits, readings, gap }), [script, oneVoice, edits, readings, gap]);
+
+  const cues = useMemo(() => parseScript(script, oneVoice), [script, oneVoice]);
+  const readingMap = useMemo(() => parseReadings(readings), [readings]);
   const cast = useMemo(() => {
-    const defaults = defaultCast(cues);
+    const defaults = defaultCast(cues, VOICES);
     return Object.fromEntries(
       Object.entries(defaults).map(([name, voice]) => [name, { voice, speed: 1, ...edits[name] }]),
     ) as Record<string, Role>;
@@ -47,7 +53,8 @@ export function Studio() {
   const speakers = Object.keys(cast);
   const markerOf = (speaker: string) => MARKERS[speakers.indexOf(speaker) % MARKERS.length];
 
-  const keyOf = (cue: Cue) => JSON.stringify([cue.text, cast[cue.speaker].voice, cast[cue.speaker].speed]);
+  const requestFor = (cue: Cue) => ({ text: applyReadings(cue.text, readingMap), ...cast[cue.speaker] });
+  const keyOf = (cue: Cue) => JSON.stringify(requestFor(cue));
   const keys = cues.map(keyOf);
   const missing = cues.filter((_, i) => !clips[keys[i]]);
 
@@ -61,7 +68,7 @@ export function Studio() {
         if (stopped.current) return;
         setProgress({ done: i, total: todo.length });
         setBusyKey(key);
-        const audio = await say({ text: cue.text, ...cast[cue.speaker] });
+        const audio = await say(requestFor(cue));
         setClips((c) => ({ ...c, [key]: audio }));
       }
     } catch (e) {
@@ -72,26 +79,44 @@ export function Studio() {
     }
   }
 
+  function castScript() {
+    const { script: next, found } = castDialogue(script);
+    if (!found) return setCastNote({ text: "Không thấy lời thoại nào. Cả đoạn sẽ do người kể đọc." });
+    if (next === script) return setCastNote({ text: "Kịch bản đã được phân vai sẵn." });
+    setCastNote({ text: `Đã phân vai ${found} câu thoại. Hãy xem lại tên từng vai.`, before: script });
+    setScript(next);
+  }
+
+  async function pickMusic(file: File | undefined) {
+    if (!file) return;
+    setError("");
+    try {
+      setMusic({ name: file.name, audio: await decodeMusic(file) });
+    } catch {
+      setError("Không mở được tệp nhạc này. Hãy thử tệp MP3 hoặc WAV khác.");
+    }
+  }
+
   const mixKey = missing.length || !cues.length ? "" : keys.join("\n");
-  const mix = useMemo(() => {
+  const gapsKey = cues.map((c, i) => c.pause + (i ? gap : 0)).join(" ");
+  const speech = useMemo(() => {
     if (!mixKey) return null;
     const parts = mixKey.split("\n").map((k) => clips[k]);
-    const starts: number[] = [];
-    let at = 0;
-    for (const part of parts) {
-      starts.push(at);
-      at += part.length / SAMPLE_RATE + GAP;
-    }
-    return { audio: join(parts, GAP), starts, lengths: parts.map((p) => p.length / SAMPLE_RATE) };
+    return { ...arrange(parts, gapsKey.split(" ").map(Number)), lengths: parts.map((p) => p.length / SAMPLE_RATE) };
     // Clips never change once recorded, so the keys say everything.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mixKey]);
+  }, [mixKey, gapsKey]);
+  const mixVolume = useDeferredValue(volume);
+  const mix = useMemo(
+    () => speech && (music ? { ...speech, audio: addMusic(speech.audio, music.audio, speech.starts, speech.lengths, mixVolume) } : speech),
+    [speech, music, mixVolume],
+  );
 
   const strokes = useRef<(HTMLElement | null)[]>([]);
   function paint(time: number) {
     mix?.starts.forEach((start, i) => {
       const read = Math.min(1, Math.max(0, (time - start) / mix.lengths[i]));
-      const isCurrent = time < start + mix.lengths[i] + GAP;
+      const isCurrent = time < (mix.starts[i + 1] ?? Infinity);
       strokes.current[i]?.style.setProperty("--read", isCurrent ? `${read * 100}%` : "0%");
     });
   }
@@ -99,13 +124,53 @@ export function Studio() {
   return (
     <main className="mx-auto max-w-6xl px-4 pb-48 sm:px-6">
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
-        <section aria-labelledby="script-title" className="rounded-md bg-paper p-5 shadow-sm has-[textarea:focus-visible]:ring-2 has-[textarea:focus-visible]:ring-ink sm:p-10">
-          <h2 id="script-title" className="font-display text-lg font-bold">
-            Kịch bản
-          </h2>
-          <p id="script-help" className="mt-1 mb-6 text-sm text-faded">
-            Viết <b className="font-semibold text-ink">Tên: lời thoại</b> cho từng vai. Dòng không có tên do người kể đọc.
+        <section aria-labelledby="script-title" className="rounded-md bg-paper p-5 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="script-title" className="font-display text-lg font-bold">
+              Kịch bản
+            </h2>
+            <fieldset className="flex rounded-md border border-rule p-1 text-sm">
+              <legend className="sr-only">Cách đọc</legend>
+              {[false, true].map((one) => (
+                <label
+                  key={String(one)}
+                  className="cursor-pointer rounded-sm px-3 py-1.5 font-medium has-checked:bg-ink has-checked:text-white has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
+                >
+                  <input type="radio" name="mode" checked={oneVoice === one} onChange={() => setOneVoice(one)} className="sr-only" />
+                  {one ? "Một giọng" : "Nhiều vai"}
+                </label>
+              ))}
+            </fieldset>
+          </div>
+          <p id="script-help" className="mt-3 text-sm text-faded">
+            {oneVoice ? (
+              "Dán bài viết, truyện hay ghi chú. Một giọng đọc hết từ đầu đến cuối."
+            ) : (
+              <>
+                Viết <b className="font-semibold text-ink">Tên: lời thoại</b> cho từng vai, hoặc dán đoạn hội thoại rồi bấm Tự phân vai.
+                Dòng không có tên do người kể đọc.
+              </>
+            )}{" "}
+            Thêm <b className="font-semibold text-ink">[nghỉ 2s]</b> để dừng lâu hơn.
           </p>
+          <div className={`mt-3 mb-6 flex-wrap items-center gap-x-4 gap-y-2 text-sm ${oneVoice ? "hidden" : "flex"}`}>
+            <button type="button" onClick={castScript} className="rounded-md border border-ink px-4 py-2 font-semibold hover:bg-desk">
+              Tự phân vai
+            </button>
+            <p role="status">{castNote?.text}</p>
+            {castNote?.before !== undefined && (
+              <button
+                type="button"
+                onClick={() => {
+                  setScript(castNote.before!);
+                  setCastNote(null);
+                }}
+                className="font-medium underline underline-offset-4"
+              >
+                Hoàn tác
+              </button>
+            )}
+          </div>
           {/* The highlights sit behind a see-through textarea holding the same text. */}
           <div className="relative min-h-80 text-lg leading-9 wrap-break-word whitespace-pre-wrap">
             <div aria-hidden className="text-transparent">
@@ -119,12 +184,16 @@ export function Studio() {
               {"\n"}
             </div>
             <textarea
+              id="script"
               aria-labelledby="script-title"
               aria-describedby="script-help"
               value={script}
-              onChange={(e) => setScript(e.target.value)}
+              onChange={(e) => {
+                setScript(e.target.value);
+                setCastNote(null);
+              }}
               spellCheck={false}
-              placeholder="Dán kịch bản vào đây…"
+              placeholder="Dán đoạn văn, truyện hay kịch bản vào đây…"
               className="absolute inset-0 size-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-faded"
             />
           </div>
@@ -132,9 +201,9 @@ export function Studio() {
 
         <section aria-labelledby="cast-title">
           <h2 id="cast-title" className="mb-3 font-display text-lg font-bold">
-            Phân vai
+            {oneVoice ? "Giọng đọc" : "Phân vai"}
           </h2>
-          {speakers.length === 0 && <p className="text-sm text-faded">Các vai sẽ hiện ở đây khi bạn viết kịch bản.</p>}
+          {speakers.length === 0 && <p className="text-sm text-faded">Giọng đọc sẽ hiện ở đây khi có chữ để đọc.</p>}
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
             {speakers.map((name) => (
               <CastMember
@@ -149,8 +218,53 @@ export function Studio() {
               />
             ))}
           </ul>
+          <div className="mt-6 divide-y divide-rule border-y border-rule">
+            <Option title="Khoảng nghỉ giữa các câu">
+              <label className="flex items-center gap-3">
+                <span className="sr-only">Khoảng nghỉ</span>
+                <input type="range" min={0} max={2} step={0.05} value={gap} onChange={(e) => setGap(Number(e.target.value))} className="min-w-0 flex-1 accent-ink" />
+                <span className="w-14 text-right tabular-nums">{gap.toFixed(2)} s</span>
+              </label>
+            </Option>
+            <Option title="Cách đọc riêng">
+              <label>
+                <span className="text-faded">Mỗi dòng một từ, dùng cho tên riêng và từ viết tắt.</span>
+                <textarea
+                  value={readings}
+                  onChange={(e) => setReadings(e.target.value)}
+                  rows={4}
+                  spellCheck={false}
+                  placeholder={"OpenAI = âu pen ây ai\nKPI = ca pi ai"}
+                  className="mt-2 w-full rounded-md border border-rule bg-paper p-3 placeholder:text-faded focus-visible:border-ink"
+                />
+              </label>
+            </Option>
+            <Option title="Nhạc nền">
+              <input
+                type="file"
+                accept="audio/*"
+                aria-label="Chọn tệp nhạc nền"
+                onChange={(e) => pickMusic(e.target.files?.[0])}
+                className="w-full file:mr-3 file:rounded-md file:border file:border-solid file:border-ink file:bg-transparent file:px-3 file:py-2 file:font-semibold"
+              />
+              {music ? (
+                <>
+                  <label className="mt-3 flex items-center gap-3">
+                    Âm lượng
+                    <input type="range" min={0.05} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} className="min-w-0 flex-1 accent-ink" />
+                    <span className="w-10 text-right tabular-nums">{Math.round(volume * 100)}%</span>
+                  </label>
+                  <button type="button" onClick={() => setMusic(null)} className="mt-2 font-medium underline underline-offset-4">
+                    Bỏ nhạc {music.name}
+                  </button>
+                </>
+              ) : (
+                <p className="mt-2 text-faded">Nhạc tự lặp lại và nhỏ đi khi có người nói.</p>
+              )}
+            </Option>
+          </div>
           <p className="mt-4 text-sm text-faded">
-            Lần đầu, trình duyệt tải bộ giọng về máy: tiếng Việt 325 MB, tiếng Anh 92 MB. Những lần sau dùng lại bản đã lưu.
+            Lần đầu, trình duyệt tải bộ giọng về máy: tiếng Việt 325 MB, tiếng Anh 92 MB, các tiếng khác 110 MB. Những lần sau dùng lại bản đã lưu.
           </p>
         </section>
       </div>
@@ -163,7 +277,14 @@ export function Studio() {
             </p>
           )}
           {mix ? (
-            <Player key={mixKey} mix={mix} colors={cues.map((c) => markerOf(c.speaker))} onTime={paint} onError={setError} />
+            <Player
+              key={[mixKey, gapsKey, music?.name, music && mixVolume].join("|")}
+              mix={mix}
+              cues={cues}
+              colors={cues.map((c) => markerOf(c.speaker))}
+              onTime={paint}
+              onError={setError}
+            />
           ) : (
             <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
               {progress ? (
@@ -189,6 +310,20 @@ export function Studio() {
   );
 }
 
+function Option({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className="group py-3 text-sm">
+      <summary className="flex cursor-pointer list-none items-center justify-between py-1 font-semibold">
+        {title}
+        <span aria-hidden className="text-lg leading-none group-open:rotate-45">
+          +
+        </span>
+      </summary>
+      <div className="pt-3 pb-1">{children}</div>
+    </details>
+  );
+}
+
 function Status(props: {
   download: { loaded: number; total: number } | null;
   progress: { done: number; total: number } | null;
@@ -196,7 +331,7 @@ function Status(props: {
   roles: number;
 }) {
   const { download, progress, lines, roles } = props;
-  if (!progress) return <p className="text-sm text-white/75">{lines ? `${lines} câu, ${roles} vai` : "Chưa có lời thoại nào."}</p>;
+  if (!progress) return <p className="text-sm text-white/75">{lines ? `${lines} câu, ${roles} vai` : "Chưa có chữ nào để đọc."}</p>;
   const label = download
     ? `Đang tải giọng: ${megabytes(download.loaded)} / ${megabytes(download.total)} MB`
     : `Đang đọc câu ${progress.done + 1} / ${progress.total}`;
@@ -261,7 +396,7 @@ function CastMember(props: {
   onRecord(): void;
 }) {
   const { name, role, marker, firstLine, isBusy, onChange, onRecord } = props;
-  const label = (v: (typeof VOICES)[number]) => `${v.name} (${v.gender}, ${v.accent})`;
+  const label = (v: (typeof VOICES)[number]) => `${v.name} (${v.accent ? `${v.gender}, ${v.accent}` : v.gender})`;
 
   function play() {
     if (!firstLine) return onRecord();
@@ -292,20 +427,15 @@ function CastMember(props: {
         onChange={(e) => onChange({ voice: e.target.value })}
         className="mt-3 w-full rounded-md border border-rule bg-paper px-3 py-2.5 text-sm"
       >
-        <optgroup label="Tiếng Việt">
-          {VOICES.filter((v) => v.lang === "vi").map((v) => (
-            <option key={v.id} value={v.id}>
-              {label(v)}
-            </option>
-          ))}
-        </optgroup>
-        <optgroup label="Tiếng Anh">
-          {VOICES.filter((v) => v.lang === "en").map((v) => (
-            <option key={v.id} value={v.id}>
-              {label(v)}
-            </option>
-          ))}
-        </optgroup>
+        {(Object.keys(LANGS) as Lang[]).map((lang) => (
+          <optgroup key={lang} label={LANGS[lang]}>
+            {VOICES.filter((v) => v.lang === lang).map((v) => (
+              <option key={v.id} value={v.id}>
+                {label(v)}
+              </option>
+            ))}
+          </optgroup>
+        ))}
       </select>
       <label className="mt-3 flex items-center gap-3 text-sm">
         Tốc độ
@@ -326,8 +456,8 @@ function CastMember(props: {
 
 type Mix = { audio: Float32Array<ArrayBuffer>; starts: number[]; lengths: number[] };
 
-function Player(props: { mix: Mix; colors: string[]; onTime(time: number): void; onError(message: string): void }) {
-  const { mix, colors, onTime, onError } = props;
+function Player(props: { mix: Mix; cues: Cue[]; colors: string[]; onTime(time: number): void; onError(message: string): void }) {
+  const { mix, cues, colors, onTime, onError } = props;
   const audio = useRef<HTMLAudioElement>(null);
   const [time, setTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -372,11 +502,16 @@ function Player(props: { mix: Mix; colors: string[]; onTime(time: number): void;
     onTime(to);
   }
 
-  async function save(format: "mp3" | "wav") {
+  async function save(format: "mp3" | "wav" | "srt") {
     setIsSaving(true);
     onError("");
     try {
-      const url = URL.createObjectURL(format === "mp3" ? await encodeMp3(mix.audio) : encodeWav(mix.audio));
+      const file = {
+        mp3: () => encodeMp3(mix.audio),
+        wav: () => encodeWav(mix.audio),
+        srt: () => new Blob([toSrt(cues, mix.starts, mix.lengths)], { type: "application/x-subrip" }),
+      }[format];
+      const url = URL.createObjectURL(await file());
       const link = document.createElement("a");
       link.href = url;
       link.download = `script-aloud.${format}`;
@@ -441,6 +576,9 @@ function Player(props: { mix: Mix; colors: string[]; onTime(time: number): void;
         </button>
         <button type="button" disabled={isSaving} onClick={() => save("wav")} className={saveButton}>
           WAV
+        </button>
+        <button type="button" disabled={isSaving} onClick={() => save("srt")} className={saveButton}>
+          Phụ đề SRT
         </button>
       </div>
     </div>

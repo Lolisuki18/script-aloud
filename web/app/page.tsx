@@ -1,4 +1,4 @@
-import { Studio } from "./studio";
+import { StudioLoader } from "./studio-loader";
 
 export default function Home() {
   return (
@@ -10,7 +10,7 @@ export default function Home() {
       <h1 className="mx-auto max-w-6xl px-4 pt-10 pb-8 font-display text-4xl leading-[1.15] font-bold tracking-tight text-balance sm:px-6 sm:text-6xl">
         Kịch bản của bạn, <span className="stroke headline-stroke">đọc thành tiếng</span>
       </h1>
-      <Studio />
+      <StudioLoader />
     </>
   );
 }

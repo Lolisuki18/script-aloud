@@ -73,6 +73,56 @@ export function join(parts: Float32Array[], gap: number): Float32Array<ArrayBuff
   return out;
 }
 
+/** Put lines one after another. `gaps` is the silence before each of them, in seconds. */
+export function arrange(parts: Float32Array[], gaps: number[]): { audio: Float32Array<ArrayBuffer>; starts: number[] } {
+  const pauses = gaps.map((gap) => Math.round(gap * SAMPLE_RATE));
+  const audio = new Float32Array(parts.reduce((sum, part, i) => sum + pauses[i] + part.length, 0));
+  const starts: number[] = [];
+  let at = 0;
+  parts.forEach((part, i) => {
+    at += pauses[i];
+    starts.push(at / SAMPLE_RATE);
+    audio.set(part, at);
+    at += part.length;
+  });
+  return { audio, starts };
+}
+
+/** Read an audio file as mono at our sample rate. */
+export async function decodeMusic(file: File): Promise<Float32Array> {
+  const context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
+  const decoded = await context.decodeAudioData(await file.arrayBuffer());
+  const mono = new Float32Array(decoded.length);
+  for (let c = 0; c < decoded.numberOfChannels; c++) {
+    const channel = decoded.getChannelData(c);
+    for (let i = 0; i < mono.length; i++) mono[i] += channel[i] / decoded.numberOfChannels;
+  }
+  return mono;
+}
+
+/** Loop music under the speech, quieter while someone talks, and fade it out at the end. */
+export function addMusic(
+  speech: Float32Array,
+  music: Float32Array,
+  starts: number[],
+  lengths: number[],
+  volume: number,
+): Float32Array<ArrayBuffer> {
+  const out = Float32Array.from(speech);
+  const glide = 1 / (0.15 * SAMPLE_RATE);
+  const fade = Math.min(out.length, 1.5 * SAMPLE_RATE);
+  let gain = 0;
+  let line = 0;
+  for (let i = 0; i < out.length; i++) {
+    const time = i / SAMPLE_RATE;
+    while (line < starts.length && time > starts[line] + lengths[line]) line++;
+    const isTalking = line < starts.length && time > starts[line] - 0.2; // duck just before the first word
+    gain += ((isTalking ? volume * 0.35 : volume) - gain) * glide;
+    out[i] += music[i % music.length] * gain * Math.min(1, (out.length - 1 - i) / fade);
+  }
+  return out;
+}
+
 function toPcm16(audio: Float32Array): Int16Array<ArrayBuffer> {
   const pcm = new Int16Array(audio.length);
   for (let i = 0; i < audio.length; i++) pcm[i] = Math.max(-1, Math.min(1, audio[i])) * 32767;
