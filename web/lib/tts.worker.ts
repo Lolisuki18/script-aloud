@@ -75,19 +75,49 @@ async function getStyle(voice: string): Promise<Float32Array> {
 // espeak-ng spells some sounds with two letters where Kokoro has one symbol.
 const KOKORO_SYMBOLS: [RegExp, string][] = [
   [/eɪ/g, "A"], [/aɪ/g, "I"], [/oʊ/g, "O"], [/əʊ/g, "Q"], [/aʊ/g, "W"], [/ɔɪ/g, "Y"], [/tʃ/g, "ʧ"], [/dʒ/g, "ʤ"],
-  [/ɚ/g, "əɹ"], [/r/g, "ɹ"], [/x/g, "k"], [/ɬ/g, "l"], [/ʲ/g, "j"], [/ɐ/g, "ə"],
 ];
 
-async function toIpa(text: string, lang: "en-us" | "en"): Promise<string> {
-  const ipa = (await phonemize(text, lang)).join(" ");
-  return KOKORO_SYMBOLS.reduce((s, [from, to]) => s.replace(from, to), ipa).trim();
+const ENGLISH_SYMBOLS: [RegExp, string][] = [
+  [/ɚ/g, "əɹ"], [/r/g, "ɹ"], [/x/g, "k"], [/ɬ/g, "l"], [/ʲ/g, "j"], [/ɐ/g, "ə"],
+];
+const OTHER_SYMBOLS: [RegExp, string][] = [
+  [/\u200d|-/g, ""], [/ts/g, "ʦ"], [/dz/g, "ʣ"], [/ĩ/g, "ĩ".normalize("NFD")], [/ũ/g, "ũ".normalize("NFD")],
+  [/õ/g, "õ".normalize("NFD")], [/ẽ/g, "ẽ".normalize("NFD")],
+];
+
+/** The first letter of a Kokoro voice is its language. The value is what espeak-ng calls it. */
+const ESPEAK_LANG: Record<string, string> = { a: "en-us", b: "en", e: "es", f: "fr", h: "hi", i: "it", p: "pt-br" };
+
+async function toIpa(text: string, lang: string): Promise<string> {
+  const isEnglish = lang.startsWith("en");
+  const ipa = isEnglish ? (await phonemize(text, lang)).join(" ") : await espeak(text, lang);
+  const own = isEnglish ? ENGLISH_SYMBOLS : OTHER_SYMBOLS;
+  return [...own, ...KOKORO_SYMBOLS].reduce((s, [from, to]) => s.replace(from, to), ipa).trim();
 }
 
-async function encodeEn(text: string, lang: "en-us" | "en", vocab: Vocab): Promise<number[]> {
+type ESpeakModule = {
+  FS: { writeFile(path: string, data: string): void; readFile(path: string, options: { encoding: "utf8" }): string };
+};
+type ESpeakNg = (options: { arguments: string[]; preRun: ((module: ESpeakModule) => void)[] }) => Promise<ESpeakModule>;
+
+/** `phonemizer` only knows English. This is the full espeak-ng, 18 MB, loaded when another language is used. */
+async function espeak(text: string, lang: string): Promise<string> {
+  const url = new URL("/espeak-ng/espeak-ng.js", self.location.origin).href;
+  const { default: ESpeakNg }: { default: ESpeakNg } = await import(/* turbopackIgnore: true */ url);
+  const { FS } = await ESpeakNg({
+    // Text goes through a file, because accents break in the arguments.
+    preRun: [(module) => module.FS.writeFile("in", text)],
+    arguments: ["--phonout", "out", "-q", "-b", "1", "--ipa=3", "-v", lang, "-f", "in"],
+  });
+  return FS.readFile("out", { encoding: "utf8" }).replace(/\s+/g, " ");
+}
+
+async function encodeText(text: string, lang: string, vocab: Vocab): Promise<number[]> {
   // espeak-ng drops punctuation, and Kokoro needs it for pauses and intonation.
   const parts = text
-    .replace(/[“”"()\[\]]/g, " ")
+    .replace(/[“”"«»()\[\]¿¡]/g, " ")
     .replace(/’/g, "'")
+    .replace(/।/g, ".")
     .split(/([,.!?;:…—]+(?=\s|$))/);
   const ipa = await Promise.all(parts.map((p, i) => (i % 2 ? `${p} ` : p.trim() && toIpa(p, lang))));
   return [...ipa.join("").trim()].map((c) => vocab[c]).filter((id) => id !== undefined);
@@ -119,7 +149,7 @@ async function speak({ text, voice, speed }: SpeechRequest): Promise<Float32Arra
   } else {
     const session = await getKokoro();
     for (const [start, end] of splitSentences(text, 300)) {
-      const ids = (await encodeEn(text.slice(start, end), voice.startsWith("b") ? "en" : "en-us", vocab)).slice(0, MAX_TOKENS);
+      const ids = (await encodeText(text.slice(start, end), ESPEAK_LANG[voice[0]], vocab)).slice(0, MAX_TOKENS);
       if (!ids.length) continue;
       const row = (ids.length - 1) * 256; // Kokoro has one style per sentence length
       const out = await session.run({
