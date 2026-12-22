@@ -1,0 +1,45 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { SpeechRequest, WorkerMessage } from "./tts.worker";
+
+type Pending = { resolve(audio: Float32Array<ArrayBuffer>): void; reject(error: Error): void };
+
+/** Runs the models in a worker. Call `say` for one line at a time. */
+export function useSpeech() {
+  const worker = useRef<Worker>(null);
+  const pending = useRef<Pending>(null);
+  const [download, setDownload] = useState<{ loaded: number; total: number } | null>(null);
+
+  useEffect(
+    () => () => {
+      worker.current?.terminate();
+      worker.current = null;
+    },
+    [],
+  );
+
+  const say = useCallback((request: SpeechRequest) => {
+    if (!worker.current) {
+      const w = new Worker(new URL("./tts.worker.ts", import.meta.url), { type: "module" });
+      w.onmessage = ({ data }: MessageEvent<WorkerMessage>) => {
+        if (data.type === "download") setDownload(data);
+        else setDownload(null);
+        if (data.type === "audio") pending.current?.resolve(data.audio);
+        if (data.type === "error") pending.current?.reject(new Error(data.message));
+      };
+      // The worker itself crashed, for example out of memory. Start a new one next time.
+      w.onerror = () => {
+        w.terminate();
+        worker.current = null;
+        setDownload(null);
+        pending.current?.reject(new Error("Bộ đọc bị dừng đột ngột. Máy có thể thiếu bộ nhớ, hãy đóng bớt tab rồi thử lại."));
+      };
+      worker.current = w;
+    }
+    return new Promise<Float32Array<ArrayBuffer>>((resolve, reject) => {
+      pending.current = { resolve, reject };
+      worker.current!.postMessage(request);
+    });
+  }, []);
+
+  return { say, download };
+}
