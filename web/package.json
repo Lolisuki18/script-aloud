@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "predev": "node scripts/copy-espeak.mjs",
     "dev": "next dev",
+    "prebuild": "node scripts/copy-espeak.mjs",
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
@@ -11,6 +13,7 @@
   },
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
+    "espeak-ng": "^1.0.2",
     "next": "16.5.3",
     "onnxruntime-web": "^1.31.1",
     "phonemizer": "^1.2.1",
