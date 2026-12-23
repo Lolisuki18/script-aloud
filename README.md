@@ -52,3 +52,4 @@ Import repo và đặt **Root Directory** là `web`. Không cần biến môi tr
 
 `phonemizer` và `espeak-ng` theo GPL-3.0, `@breezystack/lamejs` theo LGPL-3.0, `mediabunny` theo
 MPL-2.0. Hãy xem kỹ các giấy phép này trước khi phát hành bản đóng mã nguồn.
+Icon lấy từ `lucide-react` (ISC).

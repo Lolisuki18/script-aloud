@@ -1,3 +1,4 @@
+import { AudioLines, BookOpen, Captions, Download, type LucideIcon, Monitor, Smartphone, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { encodeMp3, encodeWav } from "@/lib/audio";
 import { download } from "@/lib/download";
@@ -125,11 +126,12 @@ export function ExportDialog(props: {
       )}
       <VideoLook look={scene.look} scene={scene} onChange={onLook} />
       <ul>
-        <Row what={t("Video dọc")} note={t("MP4 1080 × 1920, chữ chạy theo tiếng. Cho TikTok, Reels, Shorts.")} busy={busy?.what} onClick={(what) => video(what, 1080, 1920)} />
-        <Row what={t("Video ngang")} note={t("MP4 1920 × 1080. Cho YouTube.")} busy={busy?.what} onClick={(what) => video(what, 1920, 1080)} />
-        <Row what="WAV" note={t("Âm thanh gốc, chưa nén.")} busy={busy?.what} onClick={(what) => run(what, saveWav)} />
-        <Row what={t("Phụ đề SRT")} note={t("Dùng cho phần mềm dựng video.")} busy={busy?.what} onClick={(what) => run(what, saveSrt)} />
+        <Row Icon={Smartphone} what={t("Video dọc")} note={t("MP4 1080 × 1920, chữ chạy theo tiếng. Cho TikTok, Reels, Shorts.")} busy={busy?.what} onClick={(what) => video(what, 1080, 1920)} />
+        <Row Icon={Monitor} what={t("Video ngang")} note={t("MP4 1920 × 1080. Cho YouTube.")} busy={busy?.what} onClick={(what) => video(what, 1920, 1080)} />
+        <Row Icon={AudioLines} what="WAV" note={t("Âm thanh gốc, chưa nén.")} busy={busy?.what} onClick={(what) => run(what, saveWav)} />
+        <Row Icon={Captions} what={t("Phụ đề SRT")} note={t("Dùng cho phần mềm dựng video.")} busy={busy?.what} onClick={(what) => run(what, saveSrt)} />
         <Row
+          Icon={Users}
           what={t("Từng vai")}
           note={roles > 1 ? t("Mỗi vai một tệp MP3, dài bằng nhau để đặt chồng lên nhau khi dựng. Không kèm nhạc.") : t("Cần có ít nhất hai vai.")}
           busy={busy?.what}
@@ -137,6 +139,7 @@ export function ExportDialog(props: {
           onClick={(what) => run(what, saveRoles)}
         />
         <Row
+          Icon={BookOpen}
           what={t("Từng chương")}
           note={chapterCount > 1 ? t("{n} tệp MP3.", { n: chapterCount }) : t("Chia bài bằng dòng “Chương 1” hoặc “# Tên chương”.")}
           busy={busy?.what}
@@ -148,11 +151,12 @@ export function ExportDialog(props: {
   );
 }
 
-function Row(props: { what: string; note: string; busy: string | undefined; disabled?: boolean; onClick(what: string): void }) {
-  const { what, note, busy, disabled, onClick } = props;
+function Row(props: { Icon: LucideIcon; what: string; note: string; busy: string | undefined; disabled?: boolean; onClick(what: string): void }) {
+  const { Icon, what, note, busy, disabled, onClick } = props;
   return (
     <li className="flex items-center justify-between gap-4 border-b border-rule py-3 last:border-0">
-      <div>
+      <Icon className="size-5 text-faded" />
+      <div className="flex-1">
         <p className="font-semibold">{what}</p>
         <p className="text-sm text-faded">{note}</p>
       </div>
@@ -161,8 +165,9 @@ function Row(props: { what: string; note: string; busy: string | undefined; disa
         aria-label={t("Tải {what}", { what })}
         disabled={disabled || !!busy}
         onClick={() => onClick(what)}
-        className="shrink-0 rounded-md border border-ink px-4 py-2 text-sm font-semibold hover:bg-desk disabled:opacity-40"
+        className="inline-flex shrink-0 items-center gap-2 rounded-md border border-ink px-4 py-2 text-sm font-semibold hover:bg-desk disabled:opacity-40"
       >
+        <Download />
         {busy === what ? t("Đang xuất…") : t("Tải")}
       </button>
     </li>

@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { type ReactNode, useEffect, useRef } from "react";
 import { t } from "@/lib/i18n";
 
@@ -16,7 +17,8 @@ export function Dialog({ title, onClose, children }: { title: string; onClose():
       <div className="flex max-h-[85dvh] flex-col">
         <div className="flex items-center justify-between gap-4 border-b border-rule px-5 py-4">
           <h2 className="font-display text-lg font-bold">{title}</h2>
-          <button type="button" onClick={() => dialog.current!.close()} className="rounded-sm text-sm font-medium underline underline-offset-4">
+          <button type="button" onClick={() => dialog.current!.close()} className="inline-flex items-center gap-1.5 rounded-sm text-sm font-medium underline underline-offset-4">
+            <X />
             {t("Đóng")}
           </button>
         </div>
