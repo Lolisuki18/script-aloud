@@ -1,5 +1,6 @@
 import { SAMPLE_RATE, addMusic, amplify, arrange } from "./audio.ts";
 import { type Cue, splitSentences } from "./script.ts";
+import { loopOf } from "./sounds.ts";
 
 export type Clips = Record<string, Float32Array<ArrayBuffer>>;
 /** One line being read once. A line that repeats has several steps. All times are in seconds. */
@@ -12,6 +13,8 @@ export type Step = {
   length: number;
   /** 1 when missing. */
   volume?: number;
+  /** The sound under this line and the silence before it. */
+  ambience?: string;
 };
 export type Study = {
   /** How many times each line is read. */
@@ -33,7 +36,7 @@ export function buildSteps(cues: Cue[], keys: string[], clips: Clips, gap: numbe
     const length = clip ? clip.length / SAMPLE_RATE : cue.text.length / LETTERS_PER_SECOND;
     for (let n = 0; n < study.repeat; n++) {
       const silence = (n ? 0 : cue.pause) + (steps.length ? gap : 0) + echo;
-      steps.push({ cue: i, key: keys[i], gap: silence, start: end + silence, length, volume: cue.volume });
+      steps.push({ cue: i, key: keys[i], gap: silence, start: end + silence, length, volume: cue.volume, ambience: cue.ambience });
       end += silence + length;
       echo = study.shadow ? length : 0;
     }
@@ -54,10 +57,29 @@ export function stepAt(steps: Step[], time: number): number {
 
 export type Music = { name: string; audio: Float32Array };
 
+/** Seconds in which most of a change from one ambience to the next happens. */
+export const AMBIENCE_GLIDE = 0.3;
+
+function addAmbience(audio: Float32Array, steps: Step[]) {
+  const glide = 1 / (AMBIENCE_GLIDE * SAMPLE_RATE);
+  const fade = Math.min(audio.length, SAMPLE_RATE);
+  for (const name of new Set(steps.flatMap((s) => s.ambience ?? []))) {
+    const loop = loopOf(name);
+    let gain = 0;
+    let at = 0;
+    for (let i = 0; i < audio.length; i++) {
+      while (at < steps.length - 1 && i / SAMPLE_RATE >= steps[at].start + steps[at].length) at++;
+      gain += ((steps[at].ambience === name ? 1 : 0) - gain) * glide;
+      audio[i] += loop[i % loop.length] * gain * Math.min(1, (audio.length - 1 - i) / fade);
+    }
+  }
+}
+
 /** The finished recording. `only` keeps the lines of some cues and leaves silence for the rest. */
-export function render(steps: Step[], clips: Clips, music: Music | null, volume: number, only?: (cue: number) => boolean) {
+export function render(steps: Step[], clips: Clips, music: Music | null, volume: number, only?: (cue: number) => boolean, hasAmbience = !only) {
   const parts = steps.map((s) => (!only || only(s.cue) ? amplify(clips[s.key], s.volume) : new Float32Array(clips[s.key].length)));
   const { audio } = arrange(parts, steps.map((s) => s.gap));
+  if (hasAmbience) addAmbience(audio, steps);
   if (!music) return audio;
   return addMusic(audio, music.audio, steps.map((s) => s.start), steps.map((s) => s.length), volume);
 }

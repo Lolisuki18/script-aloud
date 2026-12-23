@@ -2,7 +2,7 @@ import * as ort from "onnxruntime-web/wasm";
 import { phonemize } from "phonemizer";
 import { cleanEdges, join, trimSilence } from "./audio";
 import { type UiLang, setLang, t } from "./i18n";
-import { fetchModel } from "./model-files";
+import { BAMBU_FILES, KOKORO, KOKORO_FILE, fetchModel } from "./model-files";
 import { splitSentences } from "./script";
 import { encodeVi, normalizeVi, type Syllables, type Vocab } from "./vi";
 
@@ -20,11 +20,6 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
   let result: Promise<T> | undefined;
   return () => (result ??= load().catch((e) => ((result = undefined), Promise.reject(e))));
 }
-
-// Pinned revisions: saved files are keyed by URL, and new weights could need new code.
-const KOKORO =
-  "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231";
-const BAMBU = "https://huggingface.co/Achilles822/bambu-breeze/resolve/53ef1c1b81d01ba277741dbb8bfc3ab4ab722548";
 
 /** Fetch several files and report their progress as one download. */
 async function download(urls: string[]): Promise<Uint8Array[]> {
@@ -52,12 +47,12 @@ const getVocab = once(async (): Promise<Vocab> => (await asset("/vocab.json")).j
 const getSyllables = once(async (): Promise<Syllables> => (await asset("/vi-syllables.json")).json());
 
 const getKokoro = once(async () => {
-  const [model] = await download([`${KOKORO}/onnx/model_quantized.onnx`]);
+  const [model] = await download([KOKORO_FILE]);
   return ort.InferenceSession.create(model);
 });
 
 const getBambu = once(async () => {
-  const [bert, synth] = await download([`${BAMBU}/onnx/bambu_bert.onnx`, `${BAMBU}/onnx/bambu_synth.onnx`]);
+  const [bert, synth] = await download(BAMBU_FILES);
   return { bert: await ort.InferenceSession.create(bert), synth: await ort.InferenceSession.create(synth) };
 });
 

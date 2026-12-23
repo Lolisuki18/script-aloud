@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t, uiLang } from "./i18n";
+import { missingModels } from "./model-files";
 import type { SpeechRequest, WorkerMessage } from "./tts.worker";
 
 type Pending = { resolve(audio: Float32Array<ArrayBuffer>): void; reject(error: Error): void };
@@ -10,6 +11,8 @@ export function useSpeech() {
   const pending = useRef<Pending>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [download, setDownload] = useState<{ loaded: number; total: number } | null>(null);
+  const agreed = useRef(new Set<string>());
+  const [question, setQuestion] = useState<{ megabytes: number; answer(isAllowed: boolean): void } | null>(null);
 
   useEffect(
     () => () => {
@@ -53,5 +56,15 @@ export function useSpeech() {
     [ask],
   );
 
-  return { say, download };
+  /** Asks before a large download, because phones may be on mobile data. False if the user would rather not. */
+  const allow = useCallback(async (requests: SpeechRequest[]) => {
+    const missing = (await missingModels(requests.map((r) => r.voice))).filter((m) => !agreed.current.has(m.id));
+    if (!missing.length) return true;
+    const isAllowed = await new Promise<boolean>((answer) => setQuestion({ megabytes: missing.reduce((n, m) => n + m.size, 0), answer }));
+    setQuestion(null);
+    if (isAllowed) missing.forEach((m) => agreed.current.add(m.id));
+    return isAllowed;
+  }, []);
+
+  return { say, download, allow, question };
 }

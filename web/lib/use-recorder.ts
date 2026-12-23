@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { loadClip, saveClip } from "./clips";
+import { loadDemo } from "./demo";
 import { t } from "./i18n";
 import { MIC, SOUND } from "./script";
 import { makeSound } from "./sounds";
 import type { Clips } from "./timeline";
 import type { SpeechRequest } from "./tts.worker";
+import type { useSpeech } from "./use-speech";
 
 export type Progress = { done: number; total: number; secondsLeft?: number };
 
 /** Only the user can make these. */
 export const isMic = (request: SpeechRequest) => request.voice.startsWith(`${MIC}:`);
 
+const find = async (key: string) => (await loadClip(key)) ?? loadDemo(key);
+
 /** Records lines one by one and remembers them. `keys` names the recording that each line needs.
  *  Lines for the user's own voice are left out: those arrive through `add`. */
-export function useRecorder(say: (r: SpeechRequest) => Promise<Float32Array<ArrayBuffer>>, keys: string[], requests: SpeechRequest[]) {
+export function useRecorder({ say, allow }: Pick<ReturnType<typeof useSpeech>, "say" | "allow">, keys: string[], requests: SpeechRequest[]) {
   const [clips, setClips] = useState<Clips>({});
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -37,7 +41,7 @@ export function useRecorder(say: (r: SpeechRequest) => Promise<Float32Array<Arra
     const unknown = [...new Set(keys)].filter((k) => !ready.current[k] && !looked.current.has(k));
     if (!unknown.length) return;
     unknown.forEach((k) => looked.current.add(k));
-    void Promise.all(unknown.map(async (k) => [k, await loadClip(k)] as const)).then((found) => {
+    void Promise.all(unknown.map(async (k) => [k, await find(k)] as const)).then((found) => {
       const saved = found.filter((f): f is [string, Float32Array<ArrayBuffer>] => !!f[1]);
       if (saved.length) add(Object.fromEntries(saved));
     });
@@ -77,7 +81,8 @@ export function useRecorder(say: (r: SpeechRequest) => Promise<Float32Array<Arra
           add({ [key]: makeSound(request.text) });
           continue;
         }
-        const saved = await loadClip(key);
+        const saved = await find(key);
+        if (!saved && !(await allow([...todo.values()]))) return null;
         const began = performance.now();
         const audio = saved ?? (await say(request));
         if (!saved) {

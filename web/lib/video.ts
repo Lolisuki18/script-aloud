@@ -9,10 +9,12 @@ export type Look = {
   /** A sheet of paper, or bare words in the middle or near the bottom. */
   style: "card" | "center" | "bottom";
   image: ImageBitmap | null;
+  /** Pictures of the speakers. */
+  faces: Record<string, ImageBitmap>;
 };
 export type Scene = {
   subs: Subtitle[];
-  speakerOf(cue: number): { name: string; color: string };
+  speakerOf(cue: number): { name: string; color: string; face?: ImageBitmap };
   title: string;
   look: Look;
 };
@@ -84,6 +86,20 @@ function resample(audio: Float32Array<ArrayBuffer>): Promise<AudioBuffer> {
 
 const INK = "#16212c";
 const FADED = "#566370";
+// Sizes on a picture 1080 pixels wide.
+const LABEL = 76;
+const FACE = 168;
+
+/** The middle of a picture, in a circle. */
+export function drawFace(c: CanvasRenderingContext2D, face: ImageBitmap, x: number, y: number, size: number) {
+  const side = Math.min(face.width, face.height);
+  c.save();
+  c.beginPath();
+  c.arc(x + size / 2, y + size / 2, size / 2, 0, 2 * Math.PI);
+  c.clip();
+  c.drawImage(face, (face.width - side) / 2, (face.height - side) / 2, side, side, x, y, size, size);
+  c.restore();
+}
 
 /** The still part of every frame. */
 function backdrop({ width, height }: HTMLCanvasElement, { style, image }: Look, margin: number, radius: number): HTMLCanvasElement {
@@ -136,11 +152,12 @@ export function painter(canvas: HTMLCanvasElement, { subs, speakerOf, title, loo
     return rows;
   };
   const layout = (sub: Subtitle) => {
+    const head = (speakerOf(sub.cue).face ? 200 + FACE - LABEL : 200) * unit;
     for (let size = 84 * unit; ; size *= 0.9) {
       const rows = wrap(sub.text, size, 600);
       const small = size * 0.62;
       const below = sub.translation ? wrap(sub.translation, small, 400) : [];
-      const tall = rows.length * size * 1.45 + below.length * small * 1.5 + 200 * unit;
+      const tall = rows.length * size * 1.45 + below.length * small * 1.5 + head;
       const fits = tall < (look.style === "bottom" ? height * 0.6 : height - 2 * margin - 260 * unit);
       if (fits || size < 24 * unit) return { rows, size, below, small, tall };
     }
@@ -180,17 +197,22 @@ export function painter(canvas: HTMLCanvasElement, { subs, speakerOf, title, loo
 
     if (sub && page) {
       const { size, small } = page;
-      const { name, color } = speakerOf(sub.cue);
+      const { name, color, face } = speakerOf(sub.cue);
       const startOf = (wide: number) => (isCard ? left : (width - wide) / 2);
       // Phone apps cover the lowest part of a video with their own buttons.
       let y = (look.style === "bottom" ? height * (height > width ? 0.82 : 0.9) - page.tall : (height - page.tall) / 2) + 40 * unit;
       c.font = `600 ${46 * unit}px ${family}`;
       const nameWidth = c.measureText(name).width;
+      const beside = face ? (FACE + 38) * unit : 0; // the picture, a gap and the edge of the label
+      const nameAt = startOf(beside + nameWidth) + beside;
+      const taller = face ? ((FACE - LABEL) / 2) * unit : 0;
+      y += taller;
+      if (face) drawFace(c, face, nameAt - beside, y - (FACE / 2) * unit, FACE * unit);
       c.fillStyle = color;
-      c.fillRect(startOf(nameWidth) - 14 * unit, y - 38 * unit, nameWidth + 28 * unit, 76 * unit);
+      c.fillRect(nameAt - 14 * unit, y - (LABEL / 2) * unit, nameWidth + 28 * unit, LABEL * unit);
       c.fillStyle = INK;
-      c.fillText(name, startOf(nameWidth), y);
-      y += 130 * unit;
+      c.fillText(name, nameAt, y);
+      y += 130 * unit + taller;
 
       c.font = `600 ${size}px ${family}`;
       const widths = page.rows.map((row) => c.measureText(row).width);
