@@ -78,6 +78,7 @@ export const EN: Record<string, string> = {
   // Writing
   "Kịch bản": "Script",
   "Tên bài": "Title",
+  "Tên bài, cũng là tên tệp khi tải về": "Title, also used to name your files",
   "Cách đọc": "Reading mode",
   "Một giọng": "One voice",
   "Nhiều vai": "Several roles",
@@ -162,6 +163,7 @@ export const EN: Record<string, string> = {
   "Đang xuất…": "Exporting…",
   "Xuất khác": "More formats",
   "Xuất tệp": "Export",
+  "Tên tệp": "File name",
   Đóng: "Close",
   Hủy: "Cancel",
   Tải: "Save",

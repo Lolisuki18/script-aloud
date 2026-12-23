@@ -2,7 +2,7 @@
 
 import {
   ArrowUpDown, AudioLines, Bell, BellRing, BookA, Clock, CloudLightning, CloudRain, DoorClosed, Download, FileOutput, Footprints, Gauge, GraduationCap,
-  HeartPulse, type LucideIcon, Mic, Music as MusicNote, PartyPopper, Pause, Phone, Play, Plus, Rabbit, RotateCcw, Sparkles, Timer, Turtle,
+  HeartPulse, type LucideIcon, Mic, Music as MusicNote, PartyPopper, Pause, Pencil, Phone, Play, Plus, Rabbit, RotateCcw, Sparkles, Timer, Turtle,
   Undo2, User, Users, Volume1, Volume2, VolumeX, WandSparkles, Waves, Wind,
 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -222,14 +222,18 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem] lg:grid-rows-[auto_1fr]">
         <section aria-label={t("Kịch bản")} className="rounded-md bg-paper py-5 pr-5 pl-10 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10 sm:pl-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <input
-              type="text"
-              aria-label={t("Tên bài")}
-              value={name}
-              placeholder={title}
-              onChange={(e) => change({ name: e.target.value })}
-              className="w-full min-w-0 rounded-sm bg-transparent sm:w-auto sm:flex-1 font-display text-lg font-bold placeholder:text-ink"
-            />
+            <label className="-ml-2 flex w-full min-w-0 cursor-text items-center gap-2 rounded-md border border-transparent px-2 py-1 hover:border-rule has-focus-visible:outline-3 has-focus-visible:outline-ink sm:w-auto sm:flex-1">
+              <Pencil className="text-faded" />
+              <input
+                type="text"
+                aria-label={t("Tên bài")}
+                title={t("Tên bài, cũng là tên tệp khi tải về")}
+                value={name}
+                placeholder={title}
+                onChange={(e) => change({ name: e.target.value })}
+                className="w-full min-w-0 bg-transparent font-display text-lg font-bold outline-none! placeholder:text-ink"
+              />
+            </label>
             <fieldset className="flex rounded-md border border-rule p-1 text-sm">
               <legend className="sr-only">{t("Cách đọc")}</legend>
               {[false, true].map((one) => (
@@ -494,6 +498,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
       )}
       {isExporting && (
         <ExportDialog
+          name={name}
+          onName={(name) => change({ name })}
           roles={speakers.map((speaker) => ({ speaker, name: nameOf(speaker), color: markerOf(speaker) }))}
           chapterCount={chapterCount}
           scene={{ title, look, subs: subtitles(cues, steps), speakerOf: (cue) => ({ name: nameOf(cues[cue].speaker), color: markerOf(cues[cue].speaker), face: look.faces[cues[cue].speaker] }) }}

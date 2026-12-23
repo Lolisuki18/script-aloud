@@ -62,6 +62,9 @@ async function saveChapters(take: Take) {
 }
 
 export function ExportDialog(props: {
+  /** Empty until the user names the script. Then files are called after its first line. */
+  name: string;
+  onName(name: string): void;
   roles: VideoRole[];
   chapterCount: number;
   /** For the preview, so it works before anything is recorded. */
@@ -71,7 +74,7 @@ export function ExportDialog(props: {
   getTake(): Promise<Take | null>;
   onClose(): void;
 }) {
-  const { roles, chapterCount, scene, onLook, getTake, onClose } = props;
+  const { name, onName, roles, chapterCount, scene, onLook, getTake, onClose } = props;
   const [busy, setBusy] = useState<{ what: string; ratio?: number } | null>(null);
   const [error, setError] = useState("");
   const abort = useRef<AbortController>(null);
@@ -130,6 +133,17 @@ export function ExportDialog(props: {
           </button>
         </div>
       )}
+      <label className="mb-4 block text-sm">
+        <span className="font-semibold">{t("Tên tệp")}</span>
+        <input
+          type="text"
+          value={name}
+          placeholder={scene.title}
+          disabled={!!busy}
+          onChange={(e) => onName(e.target.value)}
+          className="mt-1 w-full rounded-md border border-rule bg-paper px-3 py-2 text-base placeholder:text-faded focus-visible:border-ink disabled:opacity-60"
+        />
+      </label>
       <VideoLook look={scene.look} scene={scene} roles={roles} onChange={onLook} />
       <ul>
         <Row Icon={Smartphone} what={t("Video dọc")} note={t("MP4 1080 × 1920, chữ chạy theo tiếng. Cho TikTok, Reels, Shorts.")} busy={busy?.what} onClick={(what) => video(what, 1080, 1920)} />
