@@ -1,4 +1,4 @@
-import { SAMPLE_RATE } from "./audio";
+import { SAMPLE_RATE, amplify } from "./audio";
 import type { Clips, Music, Step } from "./timeline";
 
 export type Mode = "idle" | "playing" | "waiting";
@@ -60,7 +60,7 @@ export class Engine {
     if (!clip) return this.setMode("waiting");
 
     const buffer = this.context.createBuffer(1, clip.length, SAMPLE_RATE);
-    buffer.copyToChannel(clip, 0);
+    buffer.copyToChannel(amplify(clip, next.volume), 0);
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.context.destination);
