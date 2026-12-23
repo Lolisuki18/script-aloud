@@ -1,6 +1,7 @@
 import * as ort from "onnxruntime-web/wasm";
 import { phonemize } from "phonemizer";
 import { cleanEdges, join, trimSilence } from "./audio";
+import { type UiLang, setLang, t } from "./i18n";
 import { fetchModel } from "./model-files";
 import { splitSentences } from "./script";
 import { encodeVi, normalizeVi, type Syllables, type Vocab } from "./vi";
@@ -43,7 +44,7 @@ async function download(urls: string[]): Promise<Uint8Array[]> {
 
 const asset = async (path: string) => {
   const res = await fetch(new URL(path, self.location.origin));
-  if (!res.ok) throw new Error(`Không tải được ${path} (lỗi ${res.status}).`);
+  if (!res.ok) throw new Error(t("Không tải được {path} (lỗi {status}).", { path, status: res.status }));
   return res;
 };
 
@@ -160,12 +161,13 @@ async function speak({ text, voice, speed }: SpeechRequest): Promise<Float32Arra
       parts.push(trimSilence(out[session.outputNames[0]].data as Float32Array));
     }
   }
-  if (!parts.length) throw new Error("Câu này không có chữ nào đọc được.");
+  if (!parts.length) throw new Error(t("Câu này không có chữ nào đọc được."));
   return join(parts, 0.25 / speed);
 }
 
 // One request at a time: the page waits for each answer before it sends the next line.
-self.onmessage = async (event: MessageEvent<SpeechRequest>) => {
+self.onmessage = async (event: MessageEvent<SpeechRequest & { lang: UiLang }>) => {
+  setLang(event.data.lang);
   try {
     const audio = await speak(event.data);
     scope.postMessage({ type: "audio", audio }, [audio.buffer]);

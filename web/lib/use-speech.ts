@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t, uiLang } from "./i18n";
 import type { SpeechRequest, WorkerMessage } from "./tts.worker";
 
 type Pending = { resolve(audio: Float32Array<ArrayBuffer>): void; reject(error: Error): void };
@@ -32,13 +33,13 @@ export function useSpeech() {
         w.terminate();
         worker.current = null;
         setDownload(null);
-        pending.current?.reject(new Error("Bộ đọc bị dừng đột ngột. Máy có thể thiếu bộ nhớ, hãy đóng bớt tab rồi thử lại."));
+        pending.current?.reject(new Error(t("Bộ đọc bị dừng đột ngột. Máy có thể thiếu bộ nhớ, hãy đóng bớt tab rồi thử lại.")));
       };
       worker.current = w;
     }
     return new Promise<Float32Array<ArrayBuffer>>((resolve, reject) => {
       pending.current = { resolve, reject };
-      worker.current!.postMessage(request);
+      worker.current!.postMessage({ ...request, lang: uiLang() });
     });
   }, []);
 

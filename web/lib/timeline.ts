@@ -1,4 +1,4 @@
-import { SAMPLE_RATE, addMusic, arrange } from "./audio.ts";
+import { SAMPLE_RATE, addMusic, amplify, arrange } from "./audio.ts";
 import { type Cue, splitSentences } from "./script.ts";
 
 export type Clips = Record<string, Float32Array<ArrayBuffer>>;
@@ -10,6 +10,8 @@ export type Step = {
   gap: number;
   start: number;
   length: number;
+  /** 1 when missing. */
+  volume?: number;
 };
 export type Study = {
   /** How many times each line is read. */
@@ -19,7 +21,7 @@ export type Study = {
   slow: boolean;
 };
 
-const LETTERS_PER_SECOND = 14;
+export const LETTERS_PER_SECOND = 14;
 
 /** Lines without a recording yet get an estimated length, so the whole script can be shown at once. */
 export function buildSteps(cues: Cue[], keys: string[], clips: Clips, gap: number, study: Study): Step[] {
@@ -31,7 +33,7 @@ export function buildSteps(cues: Cue[], keys: string[], clips: Clips, gap: numbe
     const length = clip ? clip.length / SAMPLE_RATE : cue.text.length / LETTERS_PER_SECOND;
     for (let n = 0; n < study.repeat; n++) {
       const silence = (n ? 0 : cue.pause) + (steps.length ? gap : 0) + echo;
-      steps.push({ cue: i, key: keys[i], gap: silence, start: end + silence, length });
+      steps.push({ cue: i, key: keys[i], gap: silence, start: end + silence, length, volume: cue.volume });
       end += silence + length;
       echo = study.shadow ? length : 0;
     }
@@ -54,7 +56,7 @@ export type Music = { name: string; audio: Float32Array };
 
 /** The finished recording. `only` keeps the lines of some cues and leaves silence for the rest. */
 export function render(steps: Step[], clips: Clips, music: Music | null, volume: number, only?: (cue: number) => boolean) {
-  const parts = steps.map((s) => (!only || only(s.cue) ? clips[s.key] : new Float32Array(clips[s.key].length)));
+  const parts = steps.map((s) => (!only || only(s.cue) ? amplify(clips[s.key], s.volume) : new Float32Array(clips[s.key].length)));
   const { audio } = arrange(parts, steps.map((s) => s.gap));
   if (!music) return audio;
   return addMusic(audio, music.audio, steps.map((s) => s.start), steps.map((s) => s.length), volume);
@@ -74,7 +76,8 @@ export type Subtitle = { cue: number; from: number; to: number; text: string; tr
 export function subtitles(cues: Cue[], steps: Step[]): Subtitle[] {
   const cut = (text: string) => splitSentences(text, 84).map(([a, b]) => text.slice(a, b));
   return steps.flatMap(({ cue, start, length }) => {
-    const { text, translation } = cues[cue];
+    const { text, translation, sound } = cues[cue];
+    if (sound) return [];
     const pieces = cut(text);
     const translated = translation ? cut(translation) : [];
     const letters = pieces.reduce((n, p) => n + p.length, 0);

@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { SAMPLE_RATE, addMusic, arrange } from "./audio.ts";
+import { SAMPLE_RATE, addMusic, amplify, arrange, tidyVoice } from "./audio.ts";
 import { castDialogue, defaultCast, detectLang, guessGender } from "./casting.ts";
-import { NARRATOR, VOICES, applyReadings, parseReadings, parseScript, chapters, splitSentences } from "./script.ts";
+import { LANGS, NARRATOR, SOUNDS, VOICES, applyReadings, chapters, micKey, parseReadings, parseScript, splitSentences } from "./script.ts";
+import { makeBackup, readBackup } from "./backup.ts";
+import { EN } from "./en.ts";
 import { decodeText, srtToText } from "./import.ts";
+import { EMPTY, type Work, cleanWork, titleOf } from "./saved.ts";
+import { fromHash, toHash } from "./share.ts";
+import { makeSound } from "./sounds.ts";
 import { type Study, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
 import { crc32, unzip, zip } from "./zip.ts";
 import { encodeVi, normalizeVi, readInteger } from "./vi.ts";
@@ -209,4 +214,86 @@ test("reads subtitle and old text files", () => {
   assert.equal(srtToText("1\r\n00:00:01,000 --> 00:00:02,000\r\n<i>Chào</i>\r\nanh.\r\n\r\n2\r\n00:00:03,000 --> 00:00:04,000\r\nVâng."), "Chào anh.\nVâng.");
   assert.equal(decodeText(new Uint8Array([0xff, 0xfe, 0x41, 0x00])), "A");
   assert.equal(decodeText(new Uint8Array([0x61, 0xec])), "á");
+});
+
+test("reads tags for delivery and sounds", () => {
+  const script = "Lan: Khẽ thôi. [nhỏ][chậm] Có người. [thường] Đi![tiếng: gõ cửa]\nNam: [LOUD] Ai đó?\n[sound: rain]\nHết [lạ] rồi.";
+  const cues = parseScript(script);
+  assert.deepEqual(cues.map((c) => [c.speaker, c.text, c.pace, c.volume, c.sound]), [
+    ["Lan", "Khẽ thôi.", undefined, undefined, undefined],
+    ["Lan", "Có người.", 0.8, 0.45, undefined],
+    ["Lan", "Đi!", undefined, undefined, undefined],
+    ["Lan", "[tiếng: gõ cửa]", undefined, undefined, "knock"],
+    ["Nam", "Ai đó?", undefined, 1.7, undefined],
+    [NARRATOR, "[sound: rain]", undefined, undefined, "rain"],
+    [NARRATOR, "Hết [lạ] rồi.", undefined, undefined, undefined],
+  ]);
+  for (const c of cues) assert.equal(script.slice(c.start, c.end), c.text);
+  assert.equal(castDialogue(script).script, script);
+  const steps = buildSteps(cues, cues.map((_, i) => String(i)), {}, 0, plain);
+  assert.ok(subtitles(cues, steps).every((s) => !s.text.includes("tiếng")));
+});
+
+test("loud lines keep their shape", () => {
+  const loud = amplify(Float32Array.from([0.1, 0.9, -0.9]), 2);
+  assert.ok(Math.abs(loud[0] - 0.2) < 1e-6 && loud[1] > 0.9 && loud[1] < 1 && loud[2] === -loud[1]);
+});
+
+test("evens out microphone recordings", () => {
+  const tone = (size: number) => Float32Array.from({ length: 3 * SAMPLE_RATE }, (_, i) => (i > SAMPLE_RATE && i < 2 * SAMPLE_RATE ? size * Math.sin(i / 9) : 0));
+  const [soft, loud] = [tidyVoice(tone(0.03))!, tidyVoice(tone(0.8))!];
+  assert.ok(Math.abs(soft.length / SAMPLE_RATE - 1.08) < 0.05);
+  assert.ok(Math.abs(Math.max(...soft.slice(0, 9000)) - Math.max(...loud.slice(0, 9000))) < 0.01);
+  assert.equal(tidyVoice(new Float32Array(1000)), null);
+});
+
+test("makes every sound effect", () => {
+  for (const name of Object.keys(SOUNDS)) {
+    const sound = makeSound(name);
+    const peak = sound.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
+    assert.ok(sound.length > SAMPLE_RATE / 2 && peak > 0.24 && peak < 0.46, name);
+    assert.ok(Math.abs(sound.at(-1)!) < 0.05, `${name} ends quietly`);
+  }
+});
+
+const mine: Work = { ...EMPTY, name: "Thử", script: "Lan: Một.\nNam: Hai.", edits: { Lan: { voice: "mic" }, Nam: { voice: "am_adam_old", speed: 1.2 } } };
+
+test("does not trust saved work", () => {
+  assert.deepEqual(cleanWork(null), EMPTY);
+  assert.deepEqual(cleanWork({ script: 5, gap: 1e9, study: { repeat: 1e9 }, edits: { Lan: { voice: "x", speed: 99 } } }), { ...EMPTY, edits: { Lan: {} } });
+  assert.deepEqual(cleanWork(mine).edits, { Lan: { voice: "mic" }, Nam: { speed: 1.2 } });
+});
+
+test("shares a script in a link", async () => {
+  const hash = await toHash(mine);
+  assert.match(hash, /^#bai=[\w-]+$/);
+  assert.deepEqual(await fromHash(hash), { ...mine, edits: { Lan: {}, Nam: { speed: 1.2 } } });
+  await assert.rejects(fromHash(hash.slice(0, -20)));
+});
+
+test("backs up scripts with the user's recordings", async () => {
+  const clip = Float32Array.from([0, 0.5, -0.5]);
+  const asked: string[] = [];
+  const file = await makeBackup([mine, EMPTY], async (key) => (asked.push(key), clip));
+  assert.deepEqual(asked, [micKey({ speaker: "Lan", text: "Một." })]);
+  const { works, clips } = await readBackup(new Uint8Array(await file.arrayBuffer()));
+  assert.deepEqual(works, [cleanWork(mine), EMPTY]);
+  assert.equal(clips[0][0], asked[0]);
+  assert.ok(clips[0][1].every((x, i) => Math.abs(x - clip[i]) < 1e-4));
+});
+
+test("every text in the interface has an English version", () => {
+  const root = new URL("../", import.meta.url);
+  const files = ["app", "lib"].flatMap((dir) => readdirSync(new URL(dir, root)).filter((f) => /\.tsx?$/.test(f)).map((f) => `${dir}/${f}`));
+  const used = files.flatMap((f) => [...readFileSync(new URL(f, root), "utf8").matchAll(/\bt\(("(?:[^"\\]|\\.)*")/g)].map((m) => JSON.parse(m[1])));
+  assert.ok(used.length > 80);
+  assert.deepEqual(used.filter((text) => !EN[text]), []);
+  const shown = [...Object.values(LANGS), ...VOICES.flatMap((v) => [v.gender, ...(v.accent ? [v.accent] : [])])];
+  assert.deepEqual(shown.filter((text) => !EN[text]), []);
+  const slots = (text: string) => [...text.matchAll(/\{\w+\}/g)].map(String).sort();
+  for (const [vi, en] of Object.entries(EN)) assert.deepEqual(slots(en), slots(vi), vi);
+});
+
+test("names a script after its first words, without tags", () => {
+  assert.equal(titleOf({ name: "", script: "[tiếng: mưa]\n# [to] Đêm mưa [nghỉ 1s] lạnh" }), "Đêm mưa lạnh");
 });

@@ -1,3 +1,5 @@
+import { t } from "./i18n";
+
 /** Fetch a file once and keep it in the browser's private file system.
  *  (The Cache API fails on files as large as the 302 MB Bambu model.) */
 export async function fetchModel(url: string, onProgress: (loaded: number, total: number) => void): Promise<Uint8Array> {
@@ -9,7 +11,8 @@ export async function fetchModel(url: string, onProgress: (loaded: number, total
   if (file?.size) return new Uint8Array(await file.arrayBuffer());
 
   const res = await fetch(url).catch(() => null);
-  if (!res?.ok || !res.body) throw new Error(`Không tải được giọng đọc${res ? ` (lỗi ${res.status})` : ". Hãy kiểm tra mạng."}`);
+  if (!res) throw new Error(t("Không tải được giọng đọc. Hãy kiểm tra mạng."));
+  if (!res.ok || !res.body) throw new Error(t("Không tải được giọng đọc (lỗi {status}).", { status: res.status }));
   const total = Number(res.headers.get("content-length"));
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let loaded = 0;

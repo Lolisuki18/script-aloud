@@ -1,4 +1,5 @@
-import { VOICES } from "./script.ts";
+import { t } from "./i18n.ts";
+import { MIC, VOICES } from "./script.ts";
 import type { Study } from "./timeline.ts";
 
 export type Role = { voice: string; speed: number };
@@ -29,15 +30,37 @@ const OPEN = "script-aloud-open";
 const FIRST_VERSION = "script-aloud"; // held the only script, before there were several
 
 export const titleOf = (work: Pick<Work, "name" | "script">) =>
-  work.name.trim() || work.script.match(/[\p{L}\p{N}].*/u)?.[0].slice(0, 40).trim() || "Bài chưa đặt tên";
+  work.name.trim() || work.script.replace(/\[[^\]\n]*\]\s*/g, "").match(/[\p{L}\p{N}].*/u)?.[0].slice(0, 40).trim() || t("Bài chưa đặt tên");
+
+export const REPEATS = [1, 2, 3, 5];
+
+/** Work from storage, a link or a backup. Anything that is missing or makes no sense becomes the default. */
+export function cleanWork(raw: unknown): Work {
+  const object = (x: unknown) => (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+  const text = (x: unknown) => (typeof x === "string" ? x : "");
+  const between = (x: unknown, low: number, high: number): x is number => typeof x === "number" && x >= low && x <= high;
+  const { name, script, oneVoice, edits, readings, gap, study } = object(raw);
+  const { repeat, shadow, slow } = object(study);
+  return {
+    name: text(name),
+    script: text(script),
+    oneVoice: oneVoice === true,
+    edits: Object.fromEntries(
+      Object.entries(object(edits)).map(([speaker, role]) => {
+        const { voice, speed } = object(role);
+        const known = [MIC, ...VOICES.map((v) => v.id)].find((id) => id === voice); // or a voice we no longer offer
+        return [speaker, { ...(known && { voice: known }), ...(between(speed, 0.7, 1.4) && { speed }) }];
+      }),
+    ),
+    readings: text(readings),
+    gap: between(gap, 0, 2) ? gap : EMPTY.gap,
+    study: { repeat: REPEATS.find((n) => n === repeat) ?? 1, shadow: shadow === true, slow: slow === true },
+  };
+}
 
 export function loadWork(id: string): Work {
   try {
-    const work: Partial<Work> = JSON.parse(localStorage.getItem(PREFIX + id) ?? "{}");
-    for (const role of Object.values(work.edits ?? {})) {
-      if (!VOICES.some((v) => v.id === role.voice)) delete role.voice; // a voice we no longer offer
-    }
-    return { ...EMPTY, ...work, study: { ...EMPTY.study, ...work.study } };
+    return cleanWork(JSON.parse(localStorage.getItem(PREFIX + id) ?? "{}"));
   } catch {
     return EMPTY;
   }
@@ -81,7 +104,9 @@ export function loadShelf(first: Work): { titles: Record<string, string>; open: 
   };
 }
 
-export const newId = () => String(Date.now());
+let lastId = 0;
+/** The time, or one more when several scripts are added at once. */
+export const newId = () => String((lastId = Math.max(Date.now(), lastId + 1)));
 
 export function rememberOpen(id: string) {
   try {

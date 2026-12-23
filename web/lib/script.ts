@@ -1,4 +1,8 @@
 export const NARRATOR = "Người kể";
+/** A role read by the user into the microphone, instead of one of VOICES. */
+export const MIC = "mic";
+/** The "voice" of a sound effect. */
+export const SOUND = "sound";
 const MAX_CUE = 400;
 
 export type Cue = {
@@ -9,6 +13,11 @@ export type Cue = {
   end: number;
   /** Seconds of silence asked for before this line with [nghỉ 2s]. */
   pause: number;
+  /** Set by tags like [chậm] and [to]. 1 when missing. */
+  pace?: number;
+  volume?: number;
+  /** Not a line but a sound effect: a key of SOUNDS. */
+  sound?: string;
   /** Shown with the line but not read. Written after " // ". */
   translation?: string;
 };
@@ -78,7 +87,34 @@ export function splitSentences(text: string, max: number, minWords = 1): [number
   return out;
 }
 
-const PAUSE = /\[(?:nghỉ|pause)\s+(\d+(?:[.,]\d+)?)\s*s?\]/giu;
+/** Written as [chậm] or [slow]. They hold until the end of the row. */
+export const STYLES = [
+  { vi: "chậm", en: "slow", set: { pace: 0.8 } },
+  { vi: "nhanh", en: "fast", set: { pace: 1.25 } },
+  { vi: "to", en: "loud", set: { volume: 1.7 } },
+  { vi: "nhỏ", en: "quiet", set: { volume: 0.45 } },
+  { vi: "thường", en: "normal", set: { pace: undefined, volume: undefined } },
+];
+/** Written as [tiếng: mưa] or [sound: rain]. */
+export const SOUNDS = {
+  rain: { vi: "mưa", en: "rain" },
+  wind: { vi: "gió", en: "wind" },
+  waves: { vi: "sóng biển", en: "waves" },
+  thunder: { vi: "sấm", en: "thunder" },
+  knock: { vi: "gõ cửa", en: "knock" },
+  doorbell: { vi: "chuông cửa", en: "doorbell" },
+  bell: { vi: "chuông", en: "bell" },
+  phone: { vi: "điện thoại", en: "phone" },
+  clock: { vi: "đồng hồ", en: "clock" },
+  steps: { vi: "bước chân", en: "footsteps" },
+  heart: { vi: "tim đập", en: "heartbeat" },
+  applause: { vi: "vỗ tay", en: "applause" },
+};
+const either = (names: { vi: string; en: string }[]) => names.flatMap((n) => [n.vi, n.en]).join("|");
+const TAG = new RegExp(
+  String.raw`\[\s*(?:(?:nghỉ|pause)\s+(\d+(?:[.,]\d+)?)\s*s?|(${either(STYLES)})|(?:tiếng|sound)\s*[:,]\s*(${either(Object.values(SOUNDS))}))\s*\]`,
+  "giu",
+);
 const MAX_PAUSE = 30;
 const TRANSLATION = /\s\/\/(?:\s+(.*))?$/;
 
@@ -114,6 +150,7 @@ export function parseScript(script: string, oneVoice = false): Cue[] {
     const isNameOnly = !noNames && /^\s*[\p{L}\p{M}\p{N} ]{1,30}:\s*$/u.test(line); // still being typed
     const offset = name?.[0].length ?? (isHeading ? line.match(/^\s*#*/)![0].length : 0);
 
+    let manner: Pick<Cue, "pace" | "volume"> = {};
     const read = (from: number, to: number) => {
       const push = (start: number, end: number) => {
         const text = line.slice(start, end);
@@ -124,6 +161,7 @@ export function parseScript(script: string, oneVoice = false): Cue[] {
           start: lineStart + start,
           end: lineStart + end,
           pause,
+          ...manner,
           ...(translation?.[1] && { translation: translation[1].trim() }),
         });
         pause = 0;
@@ -141,16 +179,28 @@ export function parseScript(script: string, oneVoice = false): Cue[] {
     };
 
     let at = offset;
-    for (const tag of body.matchAll(PAUSE)) {
+    for (const tag of body.matchAll(TAG)) {
       if (!isNameOnly) read(at, tag.index);
-      pause += Math.min(MAX_PAUSE, Number(tag[1].replace(",", ".")));
       at = tag.index + tag[0].length;
+      const [, seconds, style, sound] = tag.map((part) => part?.toLowerCase());
+      const isMeant = (n: { vi: string; en: string }) => [n.vi, n.en].includes(style ?? sound);
+      if (seconds) pause += Math.min(MAX_PAUSE, Number(seconds.replace(",", ".")));
+      else if (style) manner = { ...manner, ...STYLES.find(isMeant)!.set };
+      else {
+        const [id] = Object.entries(SOUNDS).find(([, names]) => isMeant(names))!;
+        cues.push({ speaker: name?.[1] ?? NARRATOR, text: tag[0], start: lineStart + tag.index, end: lineStart + at, pause, sound: id });
+        pause = 0;
+      }
     }
     if (!isNameOnly) read(at, body.length);
     lineStart += line.length + 1;
   }
   return cues;
 }
+
+/** Names the recording of a line that the user reads. Text and speaker, so two friends can read the same words. */
+export const micRequest = (cue: Pick<Cue, "speaker" | "text">) => ({ text: cue.text, voice: `${MIC}:${cue.speaker}`, speed: 1 });
+export const micKey = (cue: Pick<Cue, "speaker" | "text">) => JSON.stringify(micRequest(cue));
 
 /** Rows like "OpenAI = âu pen ây ai". */
 export function parseReadings(rows: string): Map<string, string> {
