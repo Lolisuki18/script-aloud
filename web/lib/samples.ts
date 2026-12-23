@@ -1,5 +1,5 @@
-import { uiLang } from "./i18n";
-import { EMPTY, type Work } from "./saved";
+import { uiLang } from "./i18n.ts";
+import { EMPTY, type Work } from "./saved.ts";
 
 const CAFE = {
   vi: `Quán cà phê nhỏ, 7 giờ tối. Mưa vừa tạnh.
@@ -23,7 +23,7 @@ const SAMPLES: Record<"vi" | "en", Record<string, Partial<Work>>> = {
     "Truyện kể": {
       script: `# Chương 1: Con đò cuối ngày
 
-[tiếng: sóng biển]
+[nền: sóng biển]
 Bến sông vắng tanh. Ông Tư buộc lại sợi dây chèo, ngó về phía con đường đất.
 Bé Na: [to] Ông ơi, chờ con với!
 Ông Tư: Từ từ thôi con, đò chưa chạy đâu.
@@ -55,7 +55,7 @@ Anna: That is three dollars. // Ba đô la ạ.`,
     Story: {
       script: `# Chapter 1: The last ferry
 
-[sound: waves]
+[background: waves]
 The pier was empty. Old George tied up his rope and looked back at the dirt road.
 Emma: [loud] Wait for me!
 George: Take your time, we are not leaving yet.

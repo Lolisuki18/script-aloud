@@ -70,6 +70,11 @@ export const EN: Record<string, string> = {
   "Đã mở bài được chia sẻ.": "Shared script opened.",
   "Link chia sẻ này bị hỏng hoặc bị cắt mất một phần.": "This share link is broken or was cut short.",
 
+  "Chuẩn bị môi trường": "Setting things up",
+  "Lần đầu cần tải **{n} MB** để tạo giọng ngay trên máy bạn. Nên dùng Wi-Fi. Những lần sau không phải tải lại.":
+    "The first time, **{n} MB** has to be downloaded to make the voices on your own device. Wi-Fi is best. You will not need to download it again.",
+  "Tiếp tục": "Continue",
+
   // Writing
   "Kịch bản": "Script",
   "Tên bài": "Title",
@@ -82,6 +87,10 @@ export const EN: Record<string, string> = {
   "Thử bài mẫu:": "Try a sample:",
   "Tự phân vai": "Find roles",
   "Hoàn tác": "Undo",
+  "Sắp xếp câu": "Reorder lines",
+  "Kéo để đổi chỗ, hoặc chọn một câu rồi bấm ↑ ↓. Đóng lại là xong.": "Drag a line to move it, or select one and press ↑ ↓. Close this when you are done.",
+  "Câu {n}: {text}": "Line {n}: {text}",
+  "Đã đổi thứ tự câu.": "Lines reordered.",
   "Không thấy lời thoại nào. Cả đoạn sẽ do người kể đọc.": "No dialogue found. The narrator will read all of it.",
   "Kịch bản đã được phân vai sẵn.": "This script already has its roles.",
   "Đã phân vai {n} câu thoại. Hãy xem lại tên từng vai.": "Lines given to roles: {n}. Please check the names.",
@@ -97,6 +106,8 @@ export const EN: Record<string, string> = {
   "Đặt con trỏ vào chỗ cần chèn rồi bấm.": "Place the cursor in the script, then choose.",
   "Cách đọc, tới hết dòng": "Delivery, until the end of the line",
   "Hiệu ứng âm thanh": "Sound effects",
+  "Âm thanh nền, tới khi tắt": "Background sound, until turned off",
+  nền: "background",
   nghỉ: "pause",
   tiếng: "sound",
   "Khoảng nghỉ giữa các câu": "Pause between lines",
@@ -163,6 +174,9 @@ export const EN: Record<string, string> = {
   "Phụ đề ở dưới": "Captions at the bottom",
   "Ảnh nền": "Background picture",
   "Bỏ ảnh nền": "Remove the picture",
+  "Ảnh từng vai": "Role pictures",
+  "Chọn ảnh cho {name}": "Choose a picture for {name}",
+  "Bỏ ảnh của {name}": "Remove the picture of {name}",
   "Không mở được ảnh này. Hãy thử ảnh JPG hoặc PNG khác.": "This picture could not be opened. Try another JPG or PNG.",
   "Video dọc": "Portrait video",
   "Video ngang": "Landscape video",

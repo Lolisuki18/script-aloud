@@ -1,5 +1,6 @@
 import { SAMPLE_RATE, amplify } from "./audio";
-import type { Clips, Music, Step } from "./timeline";
+import { loopOf } from "./sounds";
+import { AMBIENCE_GLIDE, type Clips, type Music, type Step } from "./timeline";
 
 export type Mode = "idle" | "playing" | "waiting";
 type Score = { steps: Step[]; clips: Clips; music: Music | null; volume: number };
@@ -16,6 +17,7 @@ export class Engine {
   private context?: AudioContext;
   private source?: AudioBufferSourceNode;
   private music?: { source: AudioBufferSourceNode; gain: GainNode };
+  private ambience?: { name: string; source: AudioBufferSourceNode; gain: GainNode };
 
   update(score: Score) {
     const before = this.score;
@@ -27,6 +29,7 @@ export class Engine {
     if (key !== this.key) this.pause(); // the line being read was changed
     else if (score.music !== before.music) this.startMusic();
     else if (score.volume !== before.volume) this.duck();
+    if (this.mode === "playing") this.setAmbience(score.steps[this.step].ambience);
   }
 
   /** Where we are, in seconds of the whole timeline. */
@@ -51,6 +54,7 @@ export class Engine {
     if (!next) {
       this.step = this.offset = 0;
       this.stopMusic();
+      this.stopAmbience();
       void this.context.suspend();
       return this.setMode("idle");
     }
@@ -70,6 +74,7 @@ export class Engine {
     this.key = next.key;
     this.startedAt = this.context.currentTime - offset;
     this.setMode("playing");
+    this.setAmbience(next.ambience);
     if (this.score.music && !this.music) this.startMusic();
     this.duck();
   }
@@ -80,6 +85,7 @@ export class Engine {
     this.offset = step ? this.time - (step.start - step.gap) : 0;
     this.silence();
     this.stopMusic();
+    this.stopAmbience();
     void this.context?.suspend();
     this.setMode("idle");
   }
@@ -99,7 +105,7 @@ export class Engine {
   close() {
     this.silence();
     void this.context?.close();
-    this.context = this.music = undefined;
+    this.context = this.music = this.ambience = undefined;
     this.mode = "idle";
   }
 
@@ -134,6 +140,33 @@ export class Engine {
   private stopMusic() {
     this.music?.source.stop();
     this.music = undefined;
+  }
+
+  /** Fades from one ambience to the next, like addAmbience() does in the exported file. */
+  private setAmbience(name: string | undefined) {
+    if (this.ambience?.name === name) return;
+    const now = this.context!.currentTime;
+    this.ambience?.gain.gain.setTargetAtTime(0, now, AMBIENCE_GLIDE);
+    this.ambience?.source.stop(now + AMBIENCE_GLIDE * 6);
+    this.ambience = undefined;
+    if (!name) return;
+    const loop = loopOf(name);
+    const buffer = this.context!.createBuffer(1, loop.length, SAMPLE_RATE);
+    buffer.copyToChannel(loop, 0);
+    const source = this.context!.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = this.context!.createGain();
+    gain.gain.value = 0;
+    gain.gain.setTargetAtTime(1, now, AMBIENCE_GLIDE);
+    source.connect(gain).connect(this.context!.destination);
+    source.start();
+    this.ambience = { name, source, gain };
+  }
+
+  private stopAmbience() {
+    this.ambience?.source.stop();
+    this.ambience = undefined;
   }
 
   /** The same dip under speech that addMusic() writes into the exported file. */

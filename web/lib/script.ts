@@ -18,6 +18,8 @@ export type Cue = {
   volume?: number;
   /** Not a line but a sound effect: a key of SOUNDS. */
   sound?: string;
+  /** A key of SOUNDS that plays under this line. */
+  ambience?: string;
   /** Shown with the line but not read. Written after " // ". */
   translation?: string;
 };
@@ -110,9 +112,11 @@ export const SOUNDS = {
   heart: { vi: "tim đập", en: "heartbeat" },
   applause: { vi: "vỗ tay", en: "applause" },
 };
+/** Written as [nền: mưa] or [background: rain]. It plays until another one, or until this word. */
+export const OFF = { vi: "tắt", en: "off" };
 const either = (names: { vi: string; en: string }[]) => names.flatMap((n) => [n.vi, n.en]).join("|");
 const TAG = new RegExp(
-  String.raw`\[\s*(?:(?:nghỉ|pause)\s+(\d+(?:[.,]\d+)?)\s*s?|(${either(STYLES)})|(?:tiếng|sound)\s*[:,]\s*(${either(Object.values(SOUNDS))}))\s*\]`,
+  String.raw`\[\s*(?:(?:nghỉ|pause)\s+(\d+(?:[.,]\d+)?)\s*s?|(${either(STYLES)})|(?:nền|background)\s*[:,]\s*(${either([OFF, ...Object.values(SOUNDS)])})|(?:tiếng|sound)\s*[:,]\s*(${either(Object.values(SOUNDS))}))\s*\]`,
   "giu",
 );
 const MAX_PAUSE = 30;
@@ -140,6 +144,7 @@ export function chapters(script: string, cues: Cue[]): { title: string; from: nu
 export function parseScript(script: string, oneVoice = false): Cue[] {
   const cues: Cue[] = [];
   let pause = 0;
+  let ambience: string | undefined;
   let lineStart = 0;
   for (const line of script.split("\n")) {
     const isHeading = isChapter(line);
@@ -162,6 +167,7 @@ export function parseScript(script: string, oneVoice = false): Cue[] {
           end: lineStart + end,
           pause,
           ...manner,
+          ...(ambience && { ambience }),
           ...(translation?.[1] && { translation: translation[1].trim() }),
         });
         pause = 0;
@@ -182,13 +188,22 @@ export function parseScript(script: string, oneVoice = false): Cue[] {
     for (const tag of body.matchAll(TAG)) {
       if (!isNameOnly) read(at, tag.index);
       at = tag.index + tag[0].length;
-      const [, seconds, style, sound] = tag.map((part) => part?.toLowerCase());
-      const isMeant = (n: { vi: string; en: string }) => [n.vi, n.en].includes(style ?? sound);
+      const [, seconds, style, under, sound] = tag.map((part) => part?.toLowerCase());
+      const isMeant = (n: { vi: string; en: string }) => [n.vi, n.en].includes(style ?? under ?? sound);
+      const soundId = Object.entries(SOUNDS).find(([, names]) => isMeant(names))?.[0];
       if (seconds) pause += Math.min(MAX_PAUSE, Number(seconds.replace(",", ".")));
       else if (style) manner = { ...manner, ...STYLES.find(isMeant)!.set };
+      else if (under) ambience = soundId; // none for "off"
       else {
-        const [id] = Object.entries(SOUNDS).find(([, names]) => isMeant(names))!;
-        cues.push({ speaker: name?.[1] ?? NARRATOR, text: tag[0], start: lineStart + tag.index, end: lineStart + at, pause, sound: id });
+        cues.push({
+          speaker: name?.[1] ?? NARRATOR,
+          text: tag[0],
+          start: lineStart + tag.index,
+          end: lineStart + at,
+          pause,
+          sound: soundId,
+          ...(ambience && { ambience }),
+        });
         pause = 0;
       }
     }
@@ -196,6 +211,14 @@ export function parseScript(script: string, oneVoice = false): Cue[] {
     lineStart += line.length + 1;
   }
   return cues;
+}
+
+/** The rows of a script that hold something. */
+export const rowsOf = (script: string) => script.split("\n").filter((row) => row.trim());
+/** Puts rows back in another order. Empty rows stay where they were. */
+export function withRows(script: string, rows: string[]): string {
+  let next = 0;
+  return script.split("\n").map((row) => (row.trim() ? rows[next++] : row)).join("\n");
 }
 
 /** Names the recording of a line that the user reads. Text and speaker, so two friends can read the same words. */

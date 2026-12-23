@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { SAMPLE_RATE, addMusic, amplify, arrange, tidyVoice } from "./audio.ts";
 import { castDialogue, defaultCast, detectLang, guessGender } from "./casting.ts";
-import { LANGS, NARRATOR, SOUNDS, VOICES, applyReadings, chapters, micKey, parseReadings, parseScript, splitSentences } from "./script.ts";
+import { LANGS, NARRATOR, SOUNDS, VOICES, applyReadings, chapters, micKey, parseReadings, parseScript, rowsOf, splitSentences, withRows } from "./script.ts";
 import { makeBackup, readBackup } from "./backup.ts";
+import { FILES, demoName } from "./demo.ts";
 import { EN } from "./en.ts";
+import { setLang } from "./i18n.ts";
+import { firstScript } from "./samples.ts";
 import { decodeText, srtToText } from "./import.ts";
 import { EMPTY, type Work, cleanWork, titleOf } from "./saved.ts";
 import { fromHash, toHash } from "./share.ts";
-import { makeSound } from "./sounds.ts";
+import { loopOf, makeSound } from "./sounds.ts";
 import { type Study, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
 import { crc32, unzip, zip } from "./zip.ts";
 import { encodeVi, normalizeVi, readInteger } from "./vi.ts";
@@ -232,6 +235,51 @@ test("reads tags for delivery and sounds", () => {
   assert.equal(castDialogue(script).script, script);
   const steps = buildSteps(cues, cues.map((_, i) => String(i)), {}, 0, plain);
   assert.ok(subtitles(cues, steps).every((s) => !s.text.includes("tiếng")));
+});
+
+test("plays a sound under the lines until it is turned off", () => {
+  const cues = parseScript("Một.\n[nền: mưa]\nLan: Hai. [tiếng: chuông] Ba.\n[Background: off]\nBốn.");
+  assert.deepEqual(cues.map((c) => c.ambience), [undefined, "rain", "rain", "rain", undefined]);
+  const second = new Float32Array(SAMPLE_RATE);
+  const keys = cues.map(() => "a");
+  const steps = buildSteps(cues, keys, { a: second }, 0, plain);
+  const loudness = (audio: Float32Array, from: number) => audio.subarray(from * SAMPLE_RATE, (from + 0.5) * SAMPLE_RATE).reduce((a, x) => Math.max(a, Math.abs(x)), 0);
+  const mix = render(steps, { a: second }, null, 0);
+  assert.equal(loudness(mix, 0.4), 0);
+  assert.ok(loudness(mix, 2) > 0.02 && loudness(mix, 3) > 0.02);
+  assert.ok(loudness(mix, 4.5) < loudness(mix, 3) / 2);
+  assert.equal(loudness(render(steps, { a: second }, null, 0, () => true), 2), 0);
+});
+
+test("background sounds repeat without a seam or a dip", () => {
+  for (const name of ["rain", "wind", "waves"]) {
+    const loop = loopOf(name);
+    const steps = loop.map((x, i) => Math.abs(x - loop.at(i - 1)!));
+    const seam = steps[0];
+    assert.ok(seam <= steps.subarray(1).reduce((a, x) => Math.max(a, x), 0), name);
+    assert.ok(loop.reduce((a, x) => Math.max(a, Math.abs(x)), 0) < 0.3, name);
+  }
+});
+
+test("moves rows and leaves empty rows in place", () => {
+  const script = "Lan: Một.\n\nNam: Hai.\n[nghỉ 1s]\n";
+  const [a, b, c] = rowsOf(script);
+  assert.equal(withRows(script, [a, b, c]), script);
+  assert.equal(withRows(script, [c, a, b]), "[nghỉ 1s]\n\nLan: Một.\nNam: Hai.\n");
+});
+
+test("the first script plays without a download", () => {
+  for (const lang of ["vi", "en"] as const) {
+    setLang(lang);
+    const cues = parseScript(firstScript().script);
+    const cast = defaultCast(cues, VOICES);
+    for (const { text, speaker } of cues) {
+      const key = JSON.stringify({ text, voice: cast[speaker], speed: 1 });
+      const name = demoName(key);
+      assert.ok(FILES.has(name) && existsSync(new URL(`../public/demo/${name}.mp3`, import.meta.url)), `${name} ${key}`);
+    }
+  }
+  setLang("vi");
 });
 
 test("loud lines keep their shape", () => {
