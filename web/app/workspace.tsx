@@ -1,17 +1,20 @@
 "use client";
 
-import { Archive, Download, FolderOpen, Link, Plus, Trash2 } from "lucide-react";
+import { Archive, CopyPlus, Download, FolderOpen, Link, Plus, Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
 import { download } from "@/lib/download";
 import { t } from "@/lib/i18n";
 import { readScriptFile } from "@/lib/import";
+import { type Media, deleteMedia, loadMedia, saveMedia } from "@/lib/media";
+import { explain } from "@/lib/report";
 import { firstScript } from "@/lib/samples";
-import { EMPTY, type Work, deleteWork, loadShelf, loadWork, newId, rememberOpen, saveWork, titleOf } from "@/lib/saved";
+import { EMPTY, type Work, deleteWork, loadShelf, loadWork, newId, nextEpisode, rememberOpen, saveWork, titleOf } from "@/lib/saved";
 import { fromHash, isShared, toHash } from "@/lib/share";
 import { useSpeech } from "@/lib/use-speech";
 import { Dialog } from "./dialog";
+import { Report } from "./report";
 import { Rich } from "./rich";
 import { Studio } from "./studio";
 
@@ -21,6 +24,7 @@ export function Workspace() {
   const [shelf, setShelf] = useState(() => loadShelf(firstScript()));
   const [error, setError] = useState("");
   const [note, setNote] = useState("");
+  const [round, setRound] = useState(0); // opens the script again when its files came from a backup
   const speech = useSpeech(); // kept here so changing scripts does not load the models again
 
   function say(note: string, error = "") {
@@ -34,14 +38,18 @@ export function Workspace() {
     say("");
   }
 
-  /** Adds scripts and opens the last one. A script that is already here is not added twice. */
-  function add(works: Work[], allowCopy = false): boolean {
+  /** Adds scripts with their music and pictures, and opens the last one. A script that is already here is not added twice. */
+  async function add(works: Work[], { allowCopy = false, media = [] }: { allowCopy?: boolean; media?: Media[][] } = {}): Promise<boolean> {
     const titles = { ...shelf.titles };
     const known = new Map(Object.keys(titles).map((id) => [JSON.stringify(loadWork(id)), id]));
     let last = shelf.open;
-    for (const work of works) {
+    let isComplete = true;
+    for (const [i, work] of works.entries()) {
       const same = allowCopy ? undefined : known.get(JSON.stringify(work));
       last = same ?? newId();
+      // Files chosen after a backup was made stay as they are.
+      if (media[i]?.length && !(same && (await loadMedia(same)).length))
+        for (const { slot, file } of media[i]) isComplete = (await saveMedia(last, slot, file)) && isComplete;
       if (same) continue;
       if (!saveWork(last, work)) {
         setShelf((s) => ({ ...s, titles }));
@@ -51,15 +59,22 @@ export function Workspace() {
       titles[last] = titleOf(work);
     }
     open(last, titles);
-    return true;
+    if (media.length) setRound((n) => n + 1);
+    if (!isComplete) say("", t("Trình duyệt không còn chỗ, nên thiếu một số nhạc và ảnh."));
+    return isComplete;
+  }
+
+  async function startNextEpisode() {
+    const isAdded = await add([nextEpisode(loadWork(shelf.open))], { allowCopy: true, media: [await loadMedia(shelf.open)] });
+    if (isAdded) say(t("Đã mở tập mới với cùng giọng, nhạc và ảnh."));
   }
 
   async function openBackup(file: File) {
-    const { works, clips } = await readBackup(new Uint8Array(await file.arrayBuffer()));
+    const { works, clips, media } = await readBackup(new Uint8Array(await file.arrayBuffer()));
     let isComplete = true;
     // A line recorded again after the backup was made stays as it is.
     for (const [key, clip] of clips) if (!(await loadClip(key))) isComplete = (await saveClip(key, clip, true)) && isComplete;
-    if (!add(works)) return;
+    if (!(await add(works, { media }))) return;
     say(t("Đã mở lại {n} bài từ bản sao lưu.", { n: works.length }), isComplete ? "" : t("Trình duyệt không còn chỗ, nên thiếu một số câu bạn tự thu."));
   }
 
@@ -69,21 +84,22 @@ export function Workspace() {
       if (/\.zip$/i.test(file.name)) return await openBackup(file);
       const script = (await readScriptFile(file)).trim();
       if (!script) return say("", t("Tệp {name} không có chữ nào.", { name: file.name }));
-      add([{ ...EMPTY, name: file.name.replace(/\.\w+$/, ""), script }], true);
-    } catch {
-      say("", t("Không đọc được tệp {name}. Hãy dùng tệp .txt, .docx, .srt hoặc bản sao lưu .zip.", { name: file.name }));
+      await add([{ ...EMPTY, name: file.name.replace(/\.\w+$/, ""), script }], { allowCopy: true });
+    } catch (e) {
+      const type = file.name.match(/\.\w+$/)?.[0] ?? "";
+      say("", explain(t("Không đọc được tệp {name}. Hãy dùng tệp .txt, .docx, .srt hoặc bản sao lưu .zip.", { name: file.name }), e, t("Không đọc được tệp {name}.", { name: type })));
     }
   }
 
   async function backup() {
     try {
-      const works = Object.keys(shelf.titles).map(loadWork);
+      const ids = Object.keys(shelf.titles);
+      const works = ids.map(loadWork);
       const today = new Date().toLocaleDateString("sv"); // 2026-12-31
-      download(await makeBackup(works, loadClip), `script-aloud-${today}.zip`);
+      download(await makeBackup(works, loadClip, await Promise.all(ids.map(loadMedia))), `script-aloud-${today}.zip`);
       say(t("Đã tải bản sao lưu của {n} bài. Bấm Mở tệp để mở lại, kể cả trên máy khác.", { n: works.length }));
     } catch (e) {
-      console.error(e);
-      say("", t("Không tạo được bản sao lưu. Hãy thử lại."));
+      say("", explain(t("Không tạo được bản sao lưu. Hãy thử lại."), e));
     }
   }
 
@@ -105,7 +121,7 @@ export function Workspace() {
     history.replaceState(null, "", location.pathname); // so a reload does not open it again
     try {
       const work = await fromHash(hash);
-      if (add([work])) say(t("Đã mở bài được chia sẻ."));
+      if (await add([work])) say(t("Đã mở bài được chia sẻ."));
     } catch {
       say("", t("Link chia sẻ này bị hỏng hoặc bị cắt mất một phần."));
     }
@@ -120,6 +136,7 @@ export function Workspace() {
   function remove() {
     if (!confirm(t("Xóa bài “{title}”? Không thể lấy lại.", { title: shelf.titles[shelf.open] }))) return;
     deleteWork(shelf.open);
+    void deleteMedia(shelf.open);
     const titles = { ...shelf.titles };
     delete titles[shelf.open];
     const last = Object.keys(titles).at(-1);
@@ -148,9 +165,13 @@ export function Workspace() {
               </option>
             ))}
         </select>
-        <button type="button" onClick={() => add([EMPTY], true)} className={button}>
+        <button type="button" onClick={() => add([EMPTY], { allowCopy: true })} className={button}>
           <Plus />
           {t("Bài mới")}
+        </button>
+        <button type="button" title={t("Bài mới với cùng giọng, nhạc và ảnh")} onClick={startNextEpisode} className={button}>
+          <CopyPlus />
+          {t("Tập tiếp theo")}
         </button>
         <label className={`${button} cursor-pointer has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink`}>
           <FolderOpen />
@@ -183,11 +204,12 @@ export function Workspace() {
         {error && (
           <p role="alert" className="w-full font-medium text-alert">
             {error}
+            <Report error={error} />
           </p>
         )}
       </div>
       <Studio
-        key={shelf.open}
+        key={`${shelf.open} ${round}`}
         id={shelf.open}
         speech={speech}
         onTitle={(title) => setShelf((s) => (s.titles[s.open] === title ? s : { ...s, titles: { ...s.titles, [s.open]: title } }))}

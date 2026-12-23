@@ -10,7 +10,8 @@ import { EN } from "./en.ts";
 import { setLang } from "./i18n.ts";
 import { firstScript } from "./samples.ts";
 import { decodeText, srtToText } from "./import.ts";
-import { EMPTY, type Work, cleanWork, titleOf } from "./saved.ts";
+import { explain, isUnexpected, reportOf } from "./report.ts";
+import { EMPTY, type Work, castOf, cleanWork, nextEpisode, titleOf } from "./saved.ts";
 import { fromHash, toHash } from "./share.ts";
 import { loopOf, makeSound } from "./sounds.ts";
 import { type Study, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
@@ -322,12 +323,33 @@ test("shares a script in a link", async () => {
 test("backs up scripts with the user's recordings", async () => {
   const clip = Float32Array.from([0, 0.5, -0.5]);
   const asked: string[] = [];
-  const file = await makeBackup([mine, EMPTY], async (key) => (asked.push(key), clip));
+  const face = { slot: "face/Lan" as const, file: new File(["ảnh"], "lan.png", { type: "image/png" }) };
+  const file = await makeBackup([mine, EMPTY], async (key) => (asked.push(key), clip), [[], [face]]);
   assert.deepEqual(asked, [micKey({ speaker: "Lan", text: "Một." })]);
-  const { works, clips } = await readBackup(new Uint8Array(await file.arrayBuffer()));
+  const { works, clips, media } = await readBackup(new Uint8Array(await file.arrayBuffer()));
   assert.deepEqual(works, [cleanWork(mine), EMPTY]);
+  assert.deepEqual([media[0], media[1][0].slot, media[1][0].file.name, media[1][0].file.type], [[], "face/Lan", "lan.png", "image/png"]);
+  assert.equal(await media[1][0].file.text(), "ảnh");
   assert.equal(clips[0][0], asked[0]);
   assert.ok(clips[0][1].every((x, i) => Math.abs(x - clip[i]) < 1e-4));
+});
+
+test("the next episode keeps every voice, whoever speaks first", () => {
+  const work = { ...EMPTY, name: "Tập 1", script: "Lan: Chào anh.\nMai: Chào chị.", volume: 0.5, edits: { Mai: { speed: 1.2 } } };
+  const before = castOf(parseScript(work.script), work.edits);
+  const next = nextEpisode(work);
+  assert.deepEqual([next.name, next.script, next.volume], ["", "", 0.5]);
+  assert.deepEqual(castOf(parseScript("Mai: Ai đó?\nLan: Em đây."), next.edits), before);
+  assert.notEqual(before.Lan.voice, before.Mai.voice);
+});
+
+test("reports say what failed, never what the script says", () => {
+  assert.equal(isUnexpected("Hỏng"), false);
+  assert.equal(explain("Không đọc được bi-mat.zip", new SyntaxError('"Lan: Bí mật" is not valid JSON'), "Không đọc được tệp .zip"), "Không đọc được bi-mat.zip");
+  Object.assign(globalThis, { screen: { width: 1, height: 1 } });
+  const report = reportOf("Không đọc được bi-mat.zip");
+  assert.match(report, /Lỗi: Không đọc được tệp \.zip\nChi tiết: SyntaxError\n/);
+  assert.doesNotMatch(report, /bi-mat|Bí mật/);
 });
 
 test("every text in the interface has an English version", () => {

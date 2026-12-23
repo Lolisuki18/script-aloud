@@ -1,6 +1,8 @@
+import { defaultCast } from "./casting.ts";
 import { t } from "./i18n.ts";
-import { MIC, VOICES } from "./script.ts";
+import { type Cue, MIC, VOICES, parseScript } from "./script.ts";
 import type { Study } from "./timeline.ts";
+import type { Look } from "./video.ts";
 
 export type Role = { voice: string; speed: number };
 export type Work = {
@@ -13,6 +15,9 @@ export type Work = {
   readings: string;
   gap: number;
   study: Study;
+  /** Of the background music. */
+  volume: number;
+  videoStyle: Look["style"];
 };
 
 export const EMPTY: Work = {
@@ -23,6 +28,8 @@ export const EMPTY: Work = {
   readings: "",
   gap: 0.35,
   study: { repeat: 1, shadow: false, slow: false },
+  volume: 0.3,
+  videoStyle: "card",
 };
 
 const PREFIX = "script-aloud:";
@@ -39,7 +46,7 @@ export function cleanWork(raw: unknown): Work {
   const object = (x: unknown) => (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
   const text = (x: unknown) => (typeof x === "string" ? x : "");
   const between = (x: unknown, low: number, high: number): x is number => typeof x === "number" && x >= low && x <= high;
-  const { name, script, oneVoice, edits, readings, gap, study } = object(raw);
+  const { name, script, oneVoice, edits, readings, gap, study, volume, videoStyle } = object(raw);
   const { repeat, shadow, slow } = object(study);
   return {
     name: text(name),
@@ -55,8 +62,24 @@ export function cleanWork(raw: unknown): Work {
     readings: text(readings),
     gap: between(gap, 0, 2) ? gap : EMPTY.gap,
     study: { repeat: REPEATS.find((n) => n === repeat) ?? 1, shadow: shadow === true, slow: slow === true },
+    volume: between(volume, 0.05, 1) ? volume : EMPTY.volume,
+    videoStyle: (["card", "center", "bottom"] as const).find((s) => s === videoStyle) ?? EMPTY.videoStyle,
   };
 }
+
+/** The voice and speed of everyone who speaks. */
+export function castOf(cues: Cue[], edits: Work["edits"]): Record<string, Role> {
+  const defaults = defaultCast(cues.filter((c) => !c.sound), VOICES);
+  return Object.fromEntries(Object.entries(defaults).map(([speaker, voice]) => [speaker, { voice, speed: 1, ...edits[speaker] }]));
+}
+
+/** An empty script with the same settings. Default voices are written down, so everyone keeps theirs. */
+export const nextEpisode = (work: Work): Work => ({
+  ...work,
+  name: "",
+  script: "",
+  edits: { ...work.edits, ...castOf(parseScript(work.script, work.oneVoice), work.edits) },
+});
 
 export function loadWork(id: string): Work {
   try {

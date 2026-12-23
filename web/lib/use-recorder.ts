@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { loadClip, saveClip } from "./clips";
 import { loadDemo } from "./demo";
 import { t } from "./i18n";
+import { explain } from "./report";
 import { MIC, SOUND } from "./script";
 import { makeSound } from "./sounds";
 import type { Clips } from "./timeline";
@@ -96,7 +97,7 @@ export function useRecorder({ say, allow }: Pick<ReturnType<typeof useSpeech>, "
         add({ [key]: audio });
       }
     } catch (e) {
-      setError(t("{error} Hãy bấm tạo lại, các câu đã xong vẫn được giữ.", { error: e instanceof Error ? e.message : String(e) }));
+      setError(explain(t("{error} Hãy bấm tạo lại, các câu đã xong vẫn được giữ.", { error: e instanceof Error ? e.message : String(e) }), e));
     } finally {
       setBusyKey(null);
       setProgress(null);

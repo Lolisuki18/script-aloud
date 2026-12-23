@@ -48,6 +48,11 @@ export const EN: Record<string, string> = {
   "Bài chưa đặt tên": "Untitled",
   "Bài đang mở": "Open script",
   "Bài mới": "New",
+  "Tập tiếp theo": "Next episode",
+  "Bài mới với cùng giọng, nhạc và ảnh": "A new script with the same voices, music and pictures",
+  "Đã mở tập mới với cùng giọng, nhạc và ảnh.": "New episode opened with the same voices, music and pictures.",
+  "Trình duyệt không còn chỗ, nên thiếu một số nhạc và ảnh.": "Your browser ran out of storage, so some music and pictures are missing.",
+  "Trình duyệt không lưu được tệp này, nên lần sau bạn phải chọn lại.": "Your browser could not store this file, so you will have to choose it again next time.",
   "Mở tệp": "Open file",
   "Chép link chia sẻ": "Copy share link",
   "Sao lưu tất cả": "Back up all",
@@ -74,6 +79,18 @@ export const EN: Record<string, string> = {
   "Lần đầu cần tải **{n} MB** để tạo giọng ngay trên máy bạn. Nên dùng Wi-Fi. Những lần sau không phải tải lại.":
     "The first time, **{n} MB** has to be downloaded to make the voices on your own device. Wi-Fi is best. You will not need to download it again.",
   "Tiếp tục": "Continue",
+
+  // Reports
+  "Báo lỗi qua Telegram": "Report on Telegram",
+  "Đã chép thông tin lỗi, không kèm kịch bản. Hãy dán vào Telegram rồi gửi.": "Error details copied, without your script. Paste them into Telegram and send.",
+  "Sao chép thông tin này:": "Copy these details:",
+  "Báo lỗi ScriptAloud": "ScriptAloud error report",
+  "Không đọc được tệp {name}.": "A {name} file could not be read.",
+  Lỗi: "Error",
+  "Chi tiết": "Details",
+  "Trình duyệt": "Browser",
+  Máy: "Device",
+  "Phiên bản": "Version",
 
   // Writing
   "Kịch bản": "Script",

@@ -1,6 +1,7 @@
 import { UserRound, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { t } from "@/lib/i18n";
+import { UserError, t } from "@/lib/i18n";
+import type { Slot } from "@/lib/media";
 import { type Look, type Scene, drawFace, painter } from "@/lib/video";
 
 export type VideoRole = { speaker: string; name: string; color: string };
@@ -12,7 +13,14 @@ const STYLES: Record<Look["style"], string> = {
 };
 
 /** How videos look, with a small picture of the result. */
-export function VideoLook({ look, scene, roles, onChange }: { look: Look; scene: Scene; roles: VideoRole[]; onChange(change: Partial<Look>): void }) {
+export function VideoLook(props: {
+  look: Look;
+  scene: Scene;
+  roles: VideoRole[];
+  onStyle(style: Look["style"]): void;
+  onFile(slot: Slot, file: File | null): Promise<void>;
+}) {
+  const { look, scene, roles, onStyle, onFile } = props;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState("");
   const [shown, setShown] = useState(""); // the role whose picture was chosen last
@@ -21,13 +29,14 @@ export function VideoLook({ look, scene, roles, onChange }: { look: Look; scene:
     painter(canvas.current!, { ...scene, look })(sub ? (sub.from + sub.to) / 2 : 0);
   });
 
-  async function pickImage(file: File | undefined, keep: (image: ImageBitmap) => void) {
-    if (!file) return;
+  /** Null takes the picture away. */
+  async function pick(slot: Slot, file: File | null | undefined) {
+    if (file === undefined) return;
     setError("");
     try {
-      keep(await createImageBitmap(file));
-    } catch {
-      setError(t("Không mở được ảnh này. Hãy thử ảnh JPG hoặc PNG khác."));
+      await onFile(slot, file);
+    } catch (e) {
+      setError(e instanceof UserError ? e.message : t("Không mở được ảnh này. Hãy thử ảnh JPG hoặc PNG khác."));
     }
   }
 
@@ -39,7 +48,7 @@ export function VideoLook({ look, scene, roles, onChange }: { look: Look; scene:
           <legend className="mb-1 font-semibold">{t("Kiểu chữ trong video")}</legend>
           {Object.entries(STYLES).map(([style, label]) => (
             <label key={style} className="flex items-center gap-3 py-1">
-              <input type="radio" name="look" checked={look.style === style} onChange={() => onChange({ style: style as Look["style"] })} className="size-4 accent-ink" />
+              <input type="radio" name="look" checked={look.style === style} onChange={() => onStyle(style as Look["style"])} className="size-4 accent-ink" />
               {t(label)}
             </label>
           ))}
@@ -49,12 +58,12 @@ export function VideoLook({ look, scene, roles, onChange }: { look: Look; scene:
           <input
             type="file"
             accept="image/*"
-            onChange={(e) => pickImage(e.target.files?.[0], (image) => onChange({ image }))}
+            onChange={(e) => pick("image", e.target.files?.[0])}
             className="mt-1 w-full file:mr-3 file:rounded-md file:border file:border-solid file:border-ink file:bg-transparent file:px-3 file:py-1.5 file:font-semibold"
           />
         </label>
         {look.image && (
-          <button type="button" onClick={() => onChange({ image: null })} className="mt-2 font-medium underline underline-offset-4">
+          <button type="button" onClick={() => pick("image", null)} className="mt-2 font-medium underline underline-offset-4">
             {t("Bỏ ảnh nền")}
           </button>
         )}
@@ -74,10 +83,8 @@ export function VideoLook({ look, scene, roles, onChange }: { look: Look; scene:
                       aria-label={t("Chọn ảnh cho {name}", { name })}
                       className="sr-only"
                       onChange={(e) => {
-                        void pickImage(e.target.files?.[0], (image) => {
-                          setShown(name);
-                          onChange({ faces: { ...look.faces, [speaker]: image } });
-                        });
+                        setShown(name);
+                        void pick(`face/${speaker}`, e.target.files?.[0]);
                         e.target.value = ""; // so the same picture can be chosen again
                       }}
                     />
@@ -86,7 +93,7 @@ export function VideoLook({ look, scene, roles, onChange }: { look: Look; scene:
                     <button
                       type="button"
                       aria-label={t("Bỏ ảnh của {name}", { name })}
-                      onClick={() => onChange({ faces: Object.fromEntries(Object.entries(look.faces).filter(([other]) => other !== speaker)) })}
+                      onClick={() => pick(`face/${speaker}`, null)}
                       className="p-1.5"
                     >
                       <X />
