@@ -1,5 +1,6 @@
 "use client";
 
+import { Archive, FolderOpen, Link, Plus, Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
@@ -126,8 +127,8 @@ export function Workspace() {
     open(id, { [id]: titleOf(EMPTY) });
   }
 
-  const button = "rounded-md border border-ink px-4 py-2 font-semibold hover:bg-paper";
-  const link = "px-2 py-2 font-medium underline underline-offset-4";
+  const button = "inline-flex items-center gap-2 rounded-md border border-ink px-4 py-2 font-semibold hover:bg-paper";
+  const link = "inline-flex items-center gap-1.5 px-2 py-2 font-medium underline underline-offset-4";
   return (
     <>
       <div className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center gap-2 px-4 text-sm sm:px-6">
@@ -146,9 +147,11 @@ export function Workspace() {
             ))}
         </select>
         <button type="button" onClick={() => add([EMPTY], true)} className={button}>
+          <Plus />
           {t("Bài mới")}
         </button>
         <label className={`${button} cursor-pointer has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink`}>
+          <FolderOpen />
           {t("Mở tệp")}
           <input
             type="file"
@@ -161,12 +164,15 @@ export function Workspace() {
           />
         </label>
         <button type="button" onClick={share} className={link}>
+          <Link />
           {t("Chép link chia sẻ")}
         </button>
         <button type="button" onClick={backup} className={link}>
+          <Archive />
           {t("Sao lưu tất cả")}
         </button>
         <button type="button" onClick={remove} className={link}>
+          <Trash2 />
           {t("Xóa bài")}
         </button>
         <p role="status" className="w-full empty:hidden">

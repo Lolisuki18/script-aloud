@@ -1,8 +1,8 @@
+import { Mic, Play, Square } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "@/lib/i18n";
 import { LANGS, type Lang, MIC, VOICES, type Voice } from "@/lib/script";
 import { Dialog } from "./dialog";
-import { PlayIcon, StopIcon } from "./icons";
 
 const about = (v: Voice) => (v.accent ? `${t(v.gender)}, ${t(v.accent)}` : t(v.gender));
 
@@ -55,6 +55,7 @@ function VoiceList({ speaker, current, onChange }: { speaker: string; current: s
   const mine = (
     <label key={MIC} className="mb-5 flex cursor-pointer items-center gap-3 rounded-md border border-rule px-3 py-2.5">
       <input type="radio" name={`voice-${speaker}`} checked={current === MIC} onChange={() => onChange(MIC)} className="size-4 accent-ink" />
+      <Mic />
       <span>
         <b className="font-semibold">{t("Giọng của bạn")}</b> <span className="text-sm text-faded">{t("Tự đọc và thu bằng micro. Bản thu ở lại trên máy bạn.")}</span>
       </span>
@@ -77,7 +78,7 @@ function VoiceList({ speaker, current, onChange }: { speaker: string; current: s
             onClick={() => listen(v.id)}
             className="grid size-10 place-items-center rounded-md border border-rule hover:border-ink"
           >
-            {playing === v.id ? <StopIcon /> : <PlayIcon />}
+            {playing === v.id ? <Square className="size-3 fill-current" /> : <Play className="size-3 fill-current" />}
           </button>
         </div>
       ))}

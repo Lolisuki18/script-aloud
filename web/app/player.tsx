@@ -1,3 +1,4 @@
+import { LoaderCircle, Pause, Play } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { SAMPLE_RATE } from "@/lib/audio";
 import { Engine, type Mode } from "@/lib/engine";
@@ -119,7 +120,8 @@ export function Player(props: {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <button type="button" onClick={toggle} className="w-28 rounded-md bg-[#ffe14d] py-3 font-semibold text-[#16212c] hover:bg-[#ffeb85]">
+        <button type="button" onClick={toggle} className="flex w-36 items-center justify-center gap-2 rounded-md bg-[#ffe14d] py-3 font-semibold text-[#16212c] hover:bg-[#ffeb85]">
+          {mode === "idle" ? <Play className="fill-current" /> : mode === "waiting" ? <LoaderCircle className="motion-safe:animate-spin" /> : <Pause className="fill-current" />}
           {mode === "idle" ? t("Nghe") : mode === "waiting" ? t("Đang chờ…") : t("Tạm dừng")}
         </button>
         <div className="relative order-last h-11 w-full rounded-sm has-focus-visible:outline-3 has-focus-visible:outline-white sm:order-0 sm:w-auto sm:flex-1">

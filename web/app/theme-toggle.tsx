@@ -1,5 +1,7 @@
 "use client";
 
+import { SunMoon } from "lucide-react";
+
 export function ThemeToggle({ label }: { label: string }) {
   function toggle() {
     const root = document.documentElement;
@@ -10,7 +12,8 @@ export function ThemeToggle({ label }: { label: string }) {
     } catch {}
   }
   return (
-    <button type="button" onClick={toggle} className="rounded-sm font-medium text-ink underline underline-offset-4">
+    <button type="button" onClick={toggle} className="inline-flex items-center gap-1.5 rounded-sm font-medium text-ink underline underline-offset-4">
+      <SunMoon />
       {label}
     </button>
   );

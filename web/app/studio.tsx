@@ -1,5 +1,10 @@
 "use client";
 
+import {
+  AudioLines, Bell, BellRing, BookA, Clock, CloudLightning, CloudRain, DoorClosed, Download, FileOutput, Footprints, Gauge, GraduationCap,
+  HeartPulse, type LucideIcon, Mic, Music as MusicNote, PartyPopper, Pause, Phone, Play, Plus, Rabbit, RotateCcw, Sparkles, Timer, Turtle,
+  Undo2, User, Users, Volume1, Volume2, WandSparkles, Waves, Wind,
+} from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SAMPLE_RATE, decodeMusic } from "@/lib/audio";
 import { castDialogue, defaultCast } from "@/lib/casting";
@@ -15,7 +20,6 @@ import { type Progress, isMic, useRecorder } from "@/lib/use-recorder";
 import type { useSpeech } from "@/lib/use-speech";
 import type { Look } from "@/lib/video";
 import { ExportDialog, type Take, saveMp3 } from "./export-dialog";
-import { PlayIcon } from "./icons";
 import { Player, type PlayerHandle } from "./player";
 import { RecordDialog } from "./record-dialog";
 import { Rich } from "./rich";
@@ -28,6 +32,22 @@ const SLOW = 0.75;
 /** People see the narrator in their own language. The Vietnamese name is what is saved. */
 const nameOf = (speaker: string) => (speaker === NARRATOR ? t("Người kể") : speaker);
 
+const STYLE_ICONS = [Turtle, Rabbit, Volume2, Volume1, RotateCcw]; // in the order of STYLES
+const SOUND_ICONS: Record<keyof typeof SOUNDS, LucideIcon> = {
+  rain: CloudRain,
+  wind: Wind,
+  waves: Waves,
+  thunder: CloudLightning,
+  knock: DoorClosed,
+  doorbell: BellRing,
+  bell: Bell,
+  phone: Phone,
+  clock: Clock,
+  steps: Footprints,
+  heart: HeartPulse,
+  applause: PartyPopper,
+};
+
 const silences = new Map<number, Float32Array<ArrayBuffer>>();
 /** Time to say a line that the user has not recorded yet. */
 function silenceFor(text: string) {
@@ -36,8 +56,6 @@ function silenceFor(text: string) {
   if (!silence) silences.set(seconds, (silence = new Float32Array(seconds * SAMPLE_RATE)));
   return silence;
 }
-
-const megabytes = (bytes: number) => Math.round(bytes / 1e6);
 
 export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>; onTitle(title: string): void }) {
   const { id, speech, onTitle } = props;
@@ -199,7 +217,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
 
   return (
     <main className="mx-auto max-w-6xl px-4 pb-48 sm:px-6">
-      <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
+      <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem] lg:grid-rows-[auto_1fr]">
         <section aria-label={t("Kịch bản")} className="rounded-md bg-paper py-5 pr-5 pl-10 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10 sm:pl-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <input
@@ -215,9 +233,10 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               {[false, true].map((one) => (
                 <label
                   key={String(one)}
-                  className="cursor-pointer rounded-sm px-3 py-1.5 font-medium has-checked:bg-ink has-checked:text-paper has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-sm px-3 py-1.5 font-medium has-checked:bg-ink has-checked:text-paper has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
                 >
                   <input type="radio" name="mode" checked={oneVoice === one} onChange={() => change({ oneVoice: one })} className="sr-only" />
+                  {one ? <User /> : <Users />}
                   {one ? t("Một giọng") : t("Nhiều vai")}
                 </label>
               ))}
@@ -240,8 +259,9 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               ))}
             </p>
           )}
-          <div className={`mt-3 mb-6 flex-wrap items-center gap-x-4 gap-y-2 text-sm ${oneVoice ? "hidden" : "flex"}`}>
-            <button type="button" onClick={castScript} className="rounded-md border border-ink px-4 py-2 font-semibold hover:bg-desk">
+          <div className={`my-4 flex-wrap items-center gap-x-4 gap-y-2 text-sm ${oneVoice ? "hidden" : "flex"}`}>
+            <button type="button" onClick={castScript} className="inline-flex items-center gap-2 rounded-md border border-ink px-4 py-2 font-semibold hover:bg-desk">
+              <WandSparkles />
               {t("Tự phân vai")}
             </button>
             <p role="status">{castNote?.text}</p>
@@ -252,11 +272,19 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                   change({ script: castNote.before });
                   setCastNote(null);
                 }}
-                className="font-medium underline underline-offset-4"
+                className="inline-flex items-center gap-1.5 font-medium underline underline-offset-4"
               >
+                <Undo2 />
                 {t("Hoàn tác")}
               </button>
             )}
+          </div>
+          <div className="mb-6 border-y border-rule">
+            <Option Icon={Sparkles} title={t("Chèn vào kịch bản")}>
+              <p className="text-faded">{t("Đặt con trỏ vào chỗ cần chèn rồi bấm.")}</p>
+              <Tags title={t("Cách đọc, tới hết dòng")} tags={[...STYLES.map((s, i) => [`[${s[uiLang()]}]`, STYLE_ICONS[i]] as const), [`[${t("nghỉ")} 1s]`, Pause]]} onPick={insert} />
+              <Tags title={t("Hiệu ứng âm thanh")} tags={Object.entries(SOUND_ICONS).map(([id, Icon]) => [`[${t("tiếng")}: ${SOUNDS[id as keyof typeof SOUNDS][uiLang()]}]`, Icon])} onPick={insert} />
+            </Option>
           </div>
           {/* The highlights sit behind a see-through textarea holding the same text. */}
           <div className="relative min-h-80 text-lg leading-9 wrap-break-word whitespace-pre-wrap">
@@ -288,8 +316,13 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           </div>
         </section>
 
-        <section aria-labelledby="cast-title">
-          <h2 id="cast-title" className="mb-3 font-display text-lg font-bold">
+        {/* Stays in view next to a long script, and scrolls by itself when there are many roles. */}
+        <section
+          aria-labelledby="cast-title"
+          className="lg:sticky lg:top-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:-m-1 lg:max-h-[calc(100dvh-8.5rem)] lg:overflow-y-auto lg:p-1"
+        >
+          <h2 id="cast-title" className="mb-3 flex items-center gap-2 font-display text-lg font-bold">
+            <AudioLines className="size-5" />
             {oneVoice ? t("Giọng đọc") : t("Phân vai")}
           </h2>
           {speakers.length === 0 && <p className="text-sm text-faded">{t("Giọng đọc sẽ hiện ở đây khi có chữ để đọc.")}</p>}
@@ -307,20 +340,18 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               />
             ))}
           </ul>
-          <div className="mt-6 divide-y divide-rule border-y border-rule">
-            <Option title={t("Chèn vào kịch bản")}>
-              <p className="text-faded">{t("Đặt con trỏ vào chỗ cần chèn rồi bấm.")}</p>
-              <Tags title={t("Cách đọc, tới hết dòng")} tags={[...STYLES.map((s) => `[${s[uiLang()]}]`), `[${t("nghỉ")} 1s]`]} onPick={insert} />
-              <Tags title={t("Hiệu ứng âm thanh")} tags={Object.values(SOUNDS).map((s) => `[${t("tiếng")}: ${s[uiLang()]}]`)} onPick={insert} />
-            </Option>
-            <Option title={t("Khoảng nghỉ giữa các câu")}>
+        </section>
+
+        <section aria-label={t("Tùy chọn")}>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Option isCard Icon={Timer} title={t("Khoảng nghỉ giữa các câu")}>
               <label className="flex items-center gap-3">
                 <span className="sr-only">{t("Khoảng nghỉ")}</span>
                 <input type="range" min={0} max={2} step={0.05} value={gap} onChange={(e) => change({ gap: Number(e.target.value) })} className="min-w-0 flex-1 accent-ink" />
                 <span className="w-14 text-right tabular-nums">{gap.toFixed(2)} s</span>
               </label>
             </Option>
-            <Option title={t("Học ngoại ngữ")}>
+            <Option isCard Icon={GraduationCap} title={t("Học ngoại ngữ")}>
               <label className="flex items-center justify-between gap-3">
                 {t("Đọc mỗi câu")}
                 <select
@@ -347,7 +378,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 <Rich>{t("Viết **câu gốc // bản dịch** để hiện bản dịch khi nghe, trong phụ đề và video. Bản dịch không được đọc.")}</Rich>
               </p>
             </Option>
-            <Option title={t("Cách đọc riêng")}>
+            <Option isCard Icon={BookA} title={t("Cách đọc riêng")}>
               <label>
                 <span className="text-faded">{t("Mỗi dòng một từ, dùng cho tên riêng và từ viết tắt.")}</span>
                 <textarea
@@ -360,7 +391,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 />
               </label>
             </Option>
-            <Option title={t("Nhạc nền")}>
+            <Option isCard Icon={MusicNote} title={t("Nhạc nền")}>
               <input
                 type="file"
                 accept="audio/*"
@@ -415,9 +446,11 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               onTime={paint}
             >
               <button type="button" disabled={isSaving} onClick={quickSave} className={saveButton}>
+                <Download />
                 {isSaving ? t("Đang xuất…") : t("Tải MP3")}
               </button>
               <button type="button" aria-haspopup="dialog" onClick={() => setIsExporting(true)} className={saveButton}>
+                <FileOutput />
                 {t("Xuất khác")}
               </button>
             </Player>
@@ -443,29 +476,29 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   );
 }
 
-const saveButton = "rounded-md border border-white/50 px-4 py-2.5 text-sm font-semibold hover:bg-white/10 disabled:opacity-50";
+const saveButton = "inline-flex items-center gap-2 rounded-md border border-white/50 px-4 py-2.5 text-sm font-semibold hover:bg-white/10 disabled:opacity-50";
 
-function Option({ title, children }: { title: string; children: ReactNode }) {
+function Option({ Icon, title, isCard, children }: { Icon: LucideIcon; title: string; isCard?: boolean; children: ReactNode }) {
   return (
-    <details className="group py-3 text-sm">
-      <summary className="flex cursor-pointer list-none items-center justify-between py-1 font-semibold">
-        {title}
-        <span aria-hidden className="text-lg leading-none group-open:rotate-45">
-          +
-        </span>
+    <details className={`group py-3 text-sm ${isCard ? "rounded-md bg-paper px-4 shadow-sm" : ""}`}>
+      <summary className="flex cursor-pointer list-none items-center gap-2.5 py-1 font-semibold">
+        <Icon className="text-faded" />
+        <span className="flex-1">{title}</span>
+        <Plus className="group-open:rotate-45" />
       </summary>
       <div className="pt-3 pb-1">{children}</div>
     </details>
   );
 }
 
-function Tags({ title, tags, onPick }: { title: string; tags: string[]; onPick(tag: string): void }) {
+function Tags({ title, tags, onPick }: { title: string; tags: (readonly [string, LucideIcon])[]; onPick(tag: string): void }) {
   return (
     <div role="group" aria-label={title} className="mt-3">
       <p className="mb-1.5 font-medium">{title}</p>
       <div className="flex flex-wrap gap-1.5">
-        {tags.map((tag) => (
-          <button key={tag} type="button" onClick={() => onPick(tag)} className="rounded-md border border-rule bg-paper px-2 py-1.5 hover:border-ink">
+        {tags.map(([tag, Icon]) => (
+          <button key={tag} type="button" onClick={() => onPick(tag)} className="inline-flex items-center gap-1.5 rounded-md border border-rule bg-paper px-2 py-1.5 hover:border-ink">
+            <Icon className="text-faded" />
             {tag.slice(1, -1).replace(/^.*: /, "")}
           </button>
         ))}
@@ -479,10 +512,10 @@ function Status(props: { download: { loaded: number; total: number } | null; pro
   const { done, total, secondsLeft } = progress;
   const left =
     secondsLeft === undefined ? "" : secondsLeft < 60 ? t(", còn chưa đến 1 phút") : t(", còn khoảng {n} phút", { n: Math.round(secondsLeft / 60) });
+  const ratio = download ? download.loaded / (download.total || 1) : done / total;
   const label = download
-    ? t("Đang tải giọng: {loaded} / {total} MB", { loaded: megabytes(download.loaded), total: megabytes(download.total) })
+    ? t("Đang chuẩn bị môi trường: {percent}%", { percent: Math.min(100, Math.floor(ratio * 100)) })
     : t("Đang tạo câu {n} / {total}", { n: done + 1, total }) + left;
-  const ratio = download ? download.loaded / download.total : done / total;
   return (
     <div className="flex items-center gap-4 text-sm">
       <p className="tabular-nums">{label}</p>
@@ -522,7 +555,7 @@ function Highlights(props: {
                 onClick={() => onPlay(i)}
                 className="absolute -left-9 mt-1 grid size-7 place-items-center rounded-sm text-faded hover:bg-desk hover:text-ink"
               >
-                <PlayIcon />
+                <Play className="size-3 fill-current" />
               </button>
             )}
             {nameAt < 0 ? (
@@ -569,12 +602,16 @@ function CastMember(props: {
       </h3>
       <VoicePicker speaker={name} value={role.voice} onChange={(voice) => onChange({ voice })} />
       {role.voice === MIC ? (
-        <button type="button" aria-haspopup="dialog" onClick={onRecord} className="mt-3 w-full rounded-md bg-ink px-3 py-2.5 text-sm font-semibold text-paper">
+        <button type="button" aria-haspopup="dialog" onClick={onRecord} className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-ink px-3 py-2.5 text-sm font-semibold text-paper">
+          <Mic />
           {t("Thu âm ({done} / {total} câu)", { done: lines.filter((l) => clips[l.key]).length, total: lines.length })}
         </button>
       ) : (
         <label className="mt-3 flex items-center gap-3 text-sm">
+          <span className="flex items-center gap-1.5">
+          <Gauge className="text-faded" />
           {t("Tốc độ")}
+        </span>
           <input
             type="range"
             min={0.7}
