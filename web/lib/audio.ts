@@ -1,5 +1,7 @@
 export const SAMPLE_RATE = 24000;
 
+const VOICE_LEVEL = 0.13; // measured on the voices of the app
+
 const db = (power: number) => 10 * Math.log10(power + 1e-10);
 
 /** Mute stray sounds some Bambu voices add before the first word and after the last one.
@@ -61,6 +63,24 @@ export function trimSilence(audio: Float32Array): Float32Array {
   return audio.slice(Math.max(0, start - keep), audio.findLastIndex(isLoud) + keep);
 }
 
+/** Change the loudness. Peaks are rounded off, not cut, so loud lines do not crackle. */
+export function amplify(audio: Float32Array<ArrayBuffer>, by = 1): Float32Array<ArrayBuffer> {
+  if (by === 1) return audio;
+  return audio.map((x) => {
+    const over = Math.abs(x * by) - 0.7;
+    return over <= 0 ? x * by : Math.sign(x) * (0.7 + 0.3 * Math.tanh(over / 0.3));
+  });
+}
+
+/** Make a microphone recording as loud as the other voices and cut its silent ends. Null if there is no sound in it. */
+export function tidyVoice(audio: Float32Array<ArrayBuffer>): Float32Array<ArrayBuffer> | null {
+  const peak = audio.reduce((a, x) => Math.max(a, Math.abs(x)), 0);
+  if (peak < 0.01) return null;
+  const spoken = audio.filter((x) => Math.abs(x) > peak * 0.1);
+  const level = Math.sqrt(spoken.reduce((sum, x) => sum + x * x, 0) / spoken.length);
+  return join([trimSilence(amplify(audio, VOICE_LEVEL / level))], 0);
+}
+
 /** Join parts with `gap` seconds of silence between them. */
 export function join(parts: Float32Array[], gap: number): Float32Array<ArrayBuffer> {
   const pause = Math.round(gap * SAMPLE_RATE);
@@ -89,7 +109,7 @@ export function arrange(parts: Float32Array[], gaps: number[]): { audio: Float32
 }
 
 /** Read an audio file as mono at our sample rate. */
-export async function decodeMusic(file: File): Promise<Float32Array> {
+export async function decodeMusic(file: Blob): Promise<Float32Array<ArrayBuffer>> {
   const context = new OfflineAudioContext(1, 1, SAMPLE_RATE);
   const decoded = await context.decodeAudioData(await file.arrayBuffer());
   const mono = new Float32Array(decoded.length);

@@ -1,5 +1,8 @@
 /** Keeps recordings between visits, as 16-bit sound in IndexedDB. */
 const STORE = "clips";
+/** Lines the user recorded cannot be made again, so they are never dropped.
+ *  shortcut: they stay even when their script is deleted, clean them up when people record hours. */
+const KEEP = Infinity;
 const MAX_BYTES = 500e6; // about 3 hours of speech
 
 type Saved = { key: string; pcm: Int16Array<ArrayBuffer>; bytes: number; used: number };
@@ -26,8 +29,9 @@ function dropOldest(db: IDBDatabase) {
   cursor.onsuccess = () => {
     const at = cursor.result;
     if (!at) return;
-    total += (at.key as [number, number])[1];
-    if (total > MAX_BYTES) store.delete(at.primaryKey);
+    const [used, bytes] = at.key as [number, number];
+    total += bytes;
+    if (total > MAX_BYTES && used !== KEEP) store.delete(at.primaryKey);
     at.continue();
   };
 }
@@ -39,7 +43,7 @@ export async function loadClip(key: string): Promise<Float32Array<ArrayBuffer> |
     const saved = await new Promise<Saved | undefined>((resolve, reject) => {
       const request = store.get(key);
       request.onsuccess = () => {
-        if (request.result) store.put({ ...request.result, used: Date.now() });
+        if (request.result) store.put({ ...request.result, used: request.result.used === KEEP ? KEEP : Date.now() });
         resolve(request.result);
       };
       request.onerror = () => reject(request.error);
@@ -50,12 +54,19 @@ export async function loadClip(key: string): Promise<Float32Array<ArrayBuffer> |
   }
 }
 
-export async function saveClip(key: string, audio: Float32Array) {
+/** Returns false if the browser refused. */
+export async function saveClip(key: string, audio: Float32Array, isPrecious = false): Promise<boolean> {
   const pcm = Int16Array.from(audio, (x) => Math.max(-1, Math.min(1, x)) * 32767);
   try {
-    const store = (await open()).transaction(STORE, "readwrite").objectStore(STORE);
-    store.put({ key, pcm, bytes: pcm.byteLength, used: Date.now() } satisfies Saved);
+    const saving = (await open()).transaction(STORE, "readwrite");
+    saving.objectStore(STORE).put({ key, pcm, bytes: pcm.byteLength, used: isPrecious ? KEEP : Date.now() } satisfies Saved);
+    await new Promise((resolve, reject) => {
+      saving.oncomplete = resolve;
+      saving.onabort = () => reject(saving.error);
+    });
+    return true;
   } catch (e) {
     console.warn("Could not save this recording", e);
+    return false;
   }
 }
