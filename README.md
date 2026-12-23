@@ -48,8 +48,25 @@ Import repo và đặt **Root Directory** là `web`. Không cần biến môi tr
 - `web/public/samples` là câu nghe thử của từng giọng, thu từ chính ứng dụng. Thêm giọng mới thì thêm tệp cùng tên.
 - `tools/build_vi_table.py` tạo lại `vi-syllables.json`, `vocab.json` và các tệp giọng Việt trong `web/public`.
 
-## Giấy phép cần lưu ý
+## Giấy phép
 
-`phonemizer` và `espeak-ng` theo GPL-3.0, `@breezystack/lamejs` theo LGPL-3.0, `mediabunny` theo
-MPL-2.0. Hãy xem kỹ các giấy phép này trước khi phát hành bản đóng mã nguồn.
-Icon lấy từ `lucide-react` (ISC).
+Copyright (C) 2026 Lolisuki18
+
+ScriptAloud là phần mềm mã nguồn mở theo [GPL-3.0](LICENSE) hoặc bản mới hơn. Bạn được dùng, sửa, chia sẻ và
+kinh doanh. Nếu phát hành bản đã sửa, kể cả đưa lên một trang web, bạn phải công khai mã nguồn theo cùng giấy phép.
+Phần mềm không kèm bảo hành.
+
+Âm thanh, phụ đề và video bạn tạo ra không bị GPL ràng buộc.
+
+ScriptAloud dùng GPL vì có `espeak-ng` bên trong. Các thành phần của bên khác giữ giấy phép riêng:
+
+| Thành phần | Dùng để | Giấy phép |
+| --- | --- | --- |
+| [Bambu Breeze](https://huggingface.co/Achilles822/bambu-breeze) | Giọng tiếng Việt | Apache-2.0 |
+| [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M), [bản ONNX](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) | Giọng các tiếng khác | Apache-2.0 |
+| [espeak-ng](https://github.com/espeak-ng/espeak-ng) | Đổi chữ thành âm | GPL-3.0 hoặc mới hơn |
+| [phonemizer](https://www.npmjs.com/package/phonemizer) | Đổi chữ tiếng Anh thành âm | Apache-2.0, bên trong có espeak-ng |
+| [@breezystack/lamejs](https://www.npmjs.com/package/@breezystack/lamejs) | Xuất MP3 | LGPL-3.0 |
+| [mediabunny](https://www.npmjs.com/package/mediabunny) | Xuất video | MPL-2.0 |
+| [onnxruntime-web](https://www.npmjs.com/package/onnxruntime-web), Next.js, React | Chạy model, giao diện | MIT |
+| [lucide-react](https://www.npmjs.com/package/lucide-react) | Icon | ISC |

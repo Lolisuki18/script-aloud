@@ -122,6 +122,8 @@ export const EN: Record<string, string> = {
   "Phím tắt: phím cách để nghe hoặc dừng, ← → để chuyển câu, Ctrl+Enter để nghe từ chỗ con trỏ.":
     "Shortcuts: Space plays and pauses, ← → change line, Ctrl+Enter plays from the cursor.",
 
+  "Mã nguồn mở, giấy phép GPL-3.0": "Open source, GPL-3.0 licence",
+
   // Playing and making
   Nghe: "Play",
   "Đang chờ…": "Waiting…",

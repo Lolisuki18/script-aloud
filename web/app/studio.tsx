@@ -421,6 +421,12 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           <p className="mt-3 hidden text-sm text-faded lg:block">
             {t("Phím tắt: phím cách để nghe hoặc dừng, ← → để chuyển câu, Ctrl+Enter để nghe từ chỗ con trỏ.")}
           </p>
+          {/* The GPL asks that everyone who gets the app can also get its source. */}
+          <p className="mt-3 text-sm text-faded">
+            <a href="https://github.com/Lolisuki18/script-aloud" target="_blank" rel="noopener noreferrer" className="font-medium text-ink underline underline-offset-4">
+              {t("Mã nguồn mở, giấy phép GPL-3.0")}
+            </a>
+          </p>
         </section>
       </div>
 

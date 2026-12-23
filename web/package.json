@@ -2,6 +2,7 @@
   "name": "script-aloud",
   "version": "0.1.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "scripts": {
     "predev": "node scripts/copy-espeak.mjs",
     "dev": "next dev",
