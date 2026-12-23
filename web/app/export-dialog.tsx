@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { encodeMp3, encodeWav } from "@/lib/audio";
+import { download } from "@/lib/download";
+import { UserError, t } from "@/lib/i18n";
 import { type Cue, chapters } from "@/lib/script";
 import { type Clips, type Music, type Step, cutSteps, render, subtitles, toSrt } from "@/lib/timeline";
-import { makeVideo } from "@/lib/video";
+import { type Look, type Scene, makeVideo } from "@/lib/video";
 import { zip } from "@/lib/zip";
 import { Dialog } from "./dialog";
+import { VideoLook } from "./video-look";
 
 /** Everything an export needs, taken once every line is recorded. */
 export type Take = {
@@ -15,19 +18,12 @@ export type Take = {
   clips: Clips;
   music: Music | null;
   volume: number;
+  look: Look;
   colorOf(speaker: string): string;
+  nameOf(speaker: string): string;
 };
 
 const fileName = (name: string) => name.replace(/[\\/:*?"<>|\p{Cc}]/gu, " ").replace(/\s+/g, " ").trim().replace(/\.+$/, "") || "script-aloud";
-
-function download(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
 
 const mixOf = (t: Take) => render(t.steps, t.clips, t.music, t.volume);
 
@@ -42,11 +38,13 @@ const saveSrt = (take: Take) =>
 
 async function saveRoles(take: Take) {
   const files = [];
-  for (const name of new Set(take.cues.map((c) => c.speaker))) {
-    const audio = render(take.steps, take.clips, null, 0, (cue) => take.cues[cue].speaker === name);
+  // Sound effects go to a file of their own, not to the role on whose line they are.
+  const trackOf = (cue: Cue) => (cue.sound ? t("Hiệu ứng âm thanh") : take.nameOf(cue.speaker));
+  for (const name of new Set(take.cues.map(trackOf))) {
+    const audio = render(take.steps, take.clips, null, 0, (cue) => trackOf(take.cues[cue]) === name);
     files.push({ name: `${fileName(name)}.mp3`, data: await encodeMp3(audio) });
   }
-  download(await zip(files), `${fileName(take.title)} - từng vai.zip`);
+  download(await zip(files), `${fileName(take.title)} - ${t("từng vai")}.zip`);
 }
 
 async function saveChapters(take: Take) {
@@ -54,19 +52,22 @@ async function saveChapters(take: Take) {
   for (const [i, chapter] of chapters(take.script, take.cues).entries()) {
     const audio = mixOf({ ...take, steps: cutSteps(take.steps, chapter.from, chapter.to) });
     const number = String(i + 1).padStart(2, "0");
-    files.push({ name: `${number} ${fileName(chapter.title || "Mở đầu")}.mp3`, data: await encodeMp3(audio) });
+    files.push({ name: `${number} ${fileName(chapter.title || t("Mở đầu"))}.mp3`, data: await encodeMp3(audio) });
   }
-  download(await zip(files), `${fileName(take.title)} - từng chương.zip`);
+  download(await zip(files), `${fileName(take.title)} - ${t("từng chương")}.zip`);
 }
 
 export function ExportDialog(props: {
   roles: number;
   chapterCount: number;
+  /** For the preview, so it works before anything is recorded. */
+  scene: Scene;
+  onLook(change: Partial<Look>): void;
   /** Records what is missing. Null if that was stopped. */
   getTake(): Promise<Take | null>;
   onClose(): void;
 }) {
-  const { roles, chapterCount, getTake, onClose } = props;
+  const { roles, chapterCount, scene, onLook, getTake, onClose } = props;
   const [busy, setBusy] = useState<{ what: string; ratio?: number } | null>(null);
   const [error, setError] = useState("");
   const abort = useRef<AbortController>(null);
@@ -78,11 +79,11 @@ export function ExportDialog(props: {
     try {
       const take = await getTake();
       if (take) await save(take);
-      else setError("Chưa tạo xong giọng đọc nên chưa xuất được.");
+      else setError(t("Chưa tạo xong giọng đọc nên chưa xuất được."));
     } catch (e) {
       if (!abort.current?.signal.aborted) {
         console.error(e);
-        setError(e instanceof Error && e.message.startsWith("Trình duyệt") ? e.message : "Không xuất được tệp. Hãy thử lại hoặc chọn định dạng khác.");
+        setError(e instanceof UserError ? e.message : t("Không xuất được tệp. Hãy thử lại hoặc chọn định dạng khác."));
       }
     } finally {
       setBusy(null);
@@ -95,8 +96,9 @@ export function ExportDialog(props: {
       const blob = await makeVideo({
         audio: mixOf(take),
         subs: subtitles(take.cues, take.steps),
-        speakerOf: (cue) => ({ name: take.cues[cue].speaker, color: take.colorOf(take.cues[cue].speaker) }),
+        speakerOf: (cue) => ({ name: take.nameOf(take.cues[cue].speaker), color: take.colorOf(take.cues[cue].speaker) }),
         title: take.title,
+        look: take.look,
         width,
         height,
         signal: abort.current.signal,
@@ -106,7 +108,7 @@ export function ExportDialog(props: {
     });
 
   return (
-    <Dialog title="Xuất tệp" onClose={onClose}>
+    <Dialog title={t("Xuất tệp")} onClose={onClose}>
       {error && (
         <p role="alert" className="mb-2 text-sm font-medium text-alert">
           {error}
@@ -114,28 +116,29 @@ export function ExportDialog(props: {
       )}
       {busy?.ratio !== undefined && (
         <div className="mb-2 flex items-center gap-4 text-sm">
-          <progress aria-label="Đang tạo video" value={busy.ratio} className="h-1.5 flex-1 accent-ink" />
+          <progress aria-label={t("Đang tạo video")} value={busy.ratio} className="h-1.5 flex-1 accent-ink" />
           <span className="tabular-nums">{Math.round(busy.ratio * 100)}%</span>
           <button type="button" onClick={() => abort.current?.abort()} className="font-medium underline underline-offset-4">
-            Hủy
+            {t("Hủy")}
           </button>
         </div>
       )}
+      <VideoLook look={scene.look} scene={scene} onChange={onLook} />
       <ul>
-        <Row what="Video dọc" note="MP4 1080 × 1920, chữ chạy theo tiếng. Cho TikTok, Reels, Shorts." busy={busy?.what} onClick={(what) => video(what, 1080, 1920)} />
-        <Row what="Video ngang" note="MP4 1920 × 1080. Cho YouTube." busy={busy?.what} onClick={(what) => video(what, 1920, 1080)} />
-        <Row what="WAV" note="Âm thanh gốc, chưa nén." busy={busy?.what} onClick={(what) => run(what, saveWav)} />
-        <Row what="Phụ đề SRT" note="Dùng cho phần mềm dựng video." busy={busy?.what} onClick={(what) => run(what, saveSrt)} />
+        <Row what={t("Video dọc")} note={t("MP4 1080 × 1920, chữ chạy theo tiếng. Cho TikTok, Reels, Shorts.")} busy={busy?.what} onClick={(what) => video(what, 1080, 1920)} />
+        <Row what={t("Video ngang")} note={t("MP4 1920 × 1080. Cho YouTube.")} busy={busy?.what} onClick={(what) => video(what, 1920, 1080)} />
+        <Row what="WAV" note={t("Âm thanh gốc, chưa nén.")} busy={busy?.what} onClick={(what) => run(what, saveWav)} />
+        <Row what={t("Phụ đề SRT")} note={t("Dùng cho phần mềm dựng video.")} busy={busy?.what} onClick={(what) => run(what, saveSrt)} />
         <Row
-          what="Từng vai"
-          note={roles > 1 ? "Mỗi vai một tệp MP3, dài bằng nhau để đặt chồng lên nhau khi dựng. Không kèm nhạc." : "Cần có ít nhất hai vai."}
+          what={t("Từng vai")}
+          note={roles > 1 ? t("Mỗi vai một tệp MP3, dài bằng nhau để đặt chồng lên nhau khi dựng. Không kèm nhạc.") : t("Cần có ít nhất hai vai.")}
           busy={busy?.what}
           disabled={roles < 2}
           onClick={(what) => run(what, saveRoles)}
         />
         <Row
-          what="Từng chương"
-          note={chapterCount > 1 ? `${chapterCount} tệp MP3.` : "Chia bài bằng dòng “Chương 1” hoặc “# Tên chương”."}
+          what={t("Từng chương")}
+          note={chapterCount > 1 ? t("{n} tệp MP3.", { n: chapterCount }) : t("Chia bài bằng dòng “Chương 1” hoặc “# Tên chương”.")}
           busy={busy?.what}
           disabled={chapterCount < 2}
           onClick={(what) => run(what, saveChapters)}
@@ -155,12 +158,12 @@ function Row(props: { what: string; note: string; busy: string | undefined; disa
       </div>
       <button
         type="button"
-        aria-label={`Tải ${what}`}
+        aria-label={t("Tải {what}", { what })}
         disabled={disabled || !!busy}
         onClick={() => onClick(what)}
         className="shrink-0 rounded-md border border-ink px-4 py-2 text-sm font-semibold hover:bg-desk disabled:opacity-40"
       >
-        {busy === what ? "Đang xuất…" : "Tải"}
+        {busy === what ? t("Đang xuất…") : t("Tải")}
       </button>
     </li>
   );

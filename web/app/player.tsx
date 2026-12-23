@@ -1,6 +1,7 @@
 import { type ReactNode, type Ref, useEffect, useImperativeHandle, useMemo, useState } from "react";
 import { SAMPLE_RATE } from "@/lib/audio";
 import { Engine, type Mode } from "@/lib/engine";
+import { t } from "@/lib/i18n";
 import type { Cue } from "@/lib/script";
 import { type Clips, type Music, type Step, durationOf, stepAt } from "@/lib/timeline";
 
@@ -101,7 +102,7 @@ export function Player(props: {
       const first = Math.max(0, Math.floor((from - step.start) * PEAKS_PER_SECOND));
       const last = Math.min(peaks.length, (from + size - step.start) * PEAKS_PER_SECOND);
       for (let k = first; k < last; k++) peak = Math.max(peak, peaks[k]);
-      return { peak, color: colors[step.cue] };
+      return { peak: peak * (step.volume ?? 1), color: colors[step.cue] };
     });
     const loudest = Math.max(...raw.map((b) => b.peak), 0.01);
     return raw.map((b) => ({ color: b.color, height: Math.max(4, (b.peak / loudest) * 40) }));
@@ -119,7 +120,7 @@ export function Player(props: {
       )}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <button type="button" onClick={toggle} className="w-28 rounded-md bg-[#ffe14d] py-3 font-semibold text-[#16212c] hover:bg-[#ffeb85]">
-          {mode === "idle" ? "Nghe" : mode === "waiting" ? "Đang chờ…" : "Tạm dừng"}
+          {mode === "idle" ? t("Nghe") : mode === "waiting" ? t("Đang chờ…") : t("Tạm dừng")}
         </button>
         <div className="relative order-last h-11 w-full rounded-sm has-focus-visible:outline-3 has-focus-visible:outline-white sm:order-0 sm:w-auto sm:flex-1">
           <svg aria-hidden viewBox={`0 0 ${BARS} 44`} preserveAspectRatio="none" className="size-full">
@@ -137,8 +138,8 @@ export function Player(props: {
           </svg>
           <input
             type="range"
-            aria-label="Vị trí phát"
-            aria-valuetext={`${clock(time)} trên ${clock(duration)}`}
+            aria-label={t("Vị trí phát")}
+            aria-valuetext={t("{time} trên {total}", { time: clock(time), total: clock(duration) })}
             min={0}
             max={duration}
             step={0.1}

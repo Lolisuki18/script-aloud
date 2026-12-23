@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useRef } from "react";
+import { t } from "@/lib/i18n";
 
 /** A modal sheet. It is mounted when open, and asks the parent to close it. */
 export function Dialog({ title, onClose, children }: { title: string; onClose(): void; children: ReactNode }) {
@@ -16,7 +17,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose():
         <div className="flex items-center justify-between gap-4 border-b border-rule px-5 py-4">
           <h2 className="font-display text-lg font-bold">{title}</h2>
           <button type="button" onClick={() => dialog.current!.close()} className="rounded-sm text-sm font-medium underline underline-offset-4">
-            Đóng
+            {t("Đóng")}
           </button>
         </div>
         <div className="overflow-y-auto px-5 py-4">{children}</div>
