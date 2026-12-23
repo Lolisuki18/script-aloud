@@ -1,21 +1,41 @@
 "use client";
 
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { decodeMusic } from "@/lib/audio";
+import { SAMPLE_RATE, decodeMusic } from "@/lib/audio";
 import { castDialogue, defaultCast } from "@/lib/casting";
-import { SAMPLES } from "@/lib/samples";
-import { type Role, type Work, loadWork, saveWork, titleOf } from "@/lib/saved";
-import { type Cue, NARRATOR, VOICES, applyReadings, chapters, parseReadings, parseScript } from "@/lib/script";
-import { type Music, buildSteps } from "@/lib/timeline";
-import { type Progress, useRecorder } from "@/lib/use-recorder";
+import { saveClip } from "@/lib/clips";
+import { UserError, t, uiLang } from "@/lib/i18n";
+import { samples } from "@/lib/samples";
+import { REPEATS, type Role, type Work, loadWork, saveWork, titleOf } from "@/lib/saved";
+import {
+  type Cue, MIC, NARRATOR, SOUND, SOUNDS, STYLES, VOICES, applyReadings, chapters, micRequest, parseReadings, parseScript,
+} from "@/lib/script";
+import { type Clips, LETTERS_PER_SECOND, type Music, buildSteps, subtitles } from "@/lib/timeline";
+import { type Progress, isMic, useRecorder } from "@/lib/use-recorder";
 import type { useSpeech } from "@/lib/use-speech";
+import type { Look } from "@/lib/video";
 import { ExportDialog, type Take, saveMp3 } from "./export-dialog";
 import { PlayIcon } from "./icons";
 import { Player, type PlayerHandle } from "./player";
+import { RecordDialog } from "./record-dialog";
+import { Rich } from "./rich";
 import { VoicePicker } from "./voice-picker";
 
 const MARKERS = ["#ffe14d", "#8debb0", "#ff9fc6", "#8fd0ff", "#ffb672", "#c7b2ff"];
+const NO_MARKER = "#c3ccd4"; // a sound effect outside any role
 const SLOW = 0.75;
+
+/** People see the narrator in their own language. The Vietnamese name is what is saved. */
+const nameOf = (speaker: string) => (speaker === NARRATOR ? t("Người kể") : speaker);
+
+const silences = new Map<number, Float32Array<ArrayBuffer>>();
+/** Time to say a line that the user has not recorded yet. */
+function silenceFor(text: string) {
+  const seconds = Math.ceil(text.length / LETTERS_PER_SECOND);
+  let silence = silences.get(seconds);
+  if (!silence) silences.set(seconds, (silence = new Float32Array(seconds * SAMPLE_RATE)));
+  return silence;
+}
 
 const megabytes = (bytes: number) => Math.round(bytes / 1e6);
 
@@ -27,7 +47,9 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   const [music, setMusic] = useState<Music | null>(null);
   const [volume, setVolume] = useState(0.3);
   const [castNote, setCastNote] = useState<{ text: string; before?: string } | null>(null);
+  const [look, setLook] = useState<Look>({ style: "card", image: null });
   const [isExporting, setIsExporting] = useState(false);
+  const [recordingFor, setRecordingFor] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   const [isSaved, setIsSaved] = useState(true);
@@ -39,7 +61,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
 
   const cues = useMemo(() => parseScript(script, oneVoice), [script, oneVoice]);
   const cast = useMemo(() => {
-    const defaults = defaultCast(cues, VOICES);
+    const defaults = defaultCast(cues.filter((c) => !c.sound), VOICES);
     return Object.fromEntries(
       Object.entries(defaults).map(([speaker, voice]) => [speaker, { voice, speed: 1, ...edits[speaker] }]),
     ) as Record<string, Role>;
@@ -47,27 +69,38 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   const requests = useMemo(() => {
     const map = parseReadings(readings);
     return cues.map((cue) => {
+      if (cue.sound) return { text: cue.sound, voice: SOUND, speed: 1 };
       const { voice, speed } = cast[cue.speaker];
-      return { text: applyReadings(cue.text, map), voice, speed: study.slow ? speed * SLOW : speed };
+      if (voice === MIC) return micRequest(cue);
+      const pace = (cue.pace ?? 1) * (study.slow ? SLOW : 1);
+      return { text: applyReadings(cue.text, map), voice, speed: Math.min(1.6, Math.max(0.5, speed * pace)) };
     });
   }, [cues, cast, readings, study.slow]);
   const keys = useMemo(() => requests.map((r) => JSON.stringify(r)), [requests]);
-  const { clips, busyKey, progress, error, setError, record, stop } = useRecorder(speech.say, keys, requests);
-  const steps = useMemo(() => buildSteps(cues, keys, clips, gap, study), [cues, keys, clips, gap, study]);
+  const { clips, busyKey, progress, error, setError, record, add, stop } = useRecorder(speech.say, keys, requests);
+  // While listening, a line you still have to record is silent, so you can say it out loud.
+  const heard = useMemo(() => {
+    const mine: Clips = {};
+    cues.forEach((cue, i) => {
+      if (isMic(requests[i]) && !clips[keys[i]]) mine[keys[i]] = silenceFor(cue.text);
+    });
+    return { ...clips, ...mine };
+  }, [cues, requests, keys, clips]);
+  const steps = useMemo(() => buildSteps(cues, keys, heard, gap, study), [cues, keys, heard, gap, study]);
 
   const speakers = Object.keys(cast);
-  const markerOf = (speaker: string) => MARKERS[speakers.indexOf(speaker) % MARKERS.length];
+  const markerOf = (speaker: string) => MARKERS[speakers.indexOf(speaker) % MARKERS.length] ?? NO_MARKER;
   const colors = useMemo(() => {
     const names = Object.keys(cast);
-    return cues.map((c) => MARKERS[names.indexOf(c.speaker) % MARKERS.length]);
+    return cues.map((c) => MARKERS[names.indexOf(c.speaker) % MARKERS.length] ?? NO_MARKER);
   }, [cues, cast]);
   const chapterCount = useMemo(() => chapters(script, cues).length, [script, cues]);
 
   function castScript() {
     const { script: next, found } = castDialogue(script);
-    if (!found) return setCastNote({ text: "Không thấy lời thoại nào. Cả đoạn sẽ do người kể đọc." });
-    if (next === script) return setCastNote({ text: "Kịch bản đã được phân vai sẵn." });
-    setCastNote({ text: `Đã phân vai ${found} câu thoại. Hãy xem lại tên từng vai.`, before: script });
+    if (!found) return setCastNote({ text: t("Không thấy lời thoại nào. Cả đoạn sẽ do người kể đọc.") });
+    if (next === script) return setCastNote({ text: t("Kịch bản đã được phân vai sẵn.") });
+    setCastNote({ text: t("Đã phân vai {n} câu thoại. Hãy xem lại tên từng vai.", { n: found }), before: script });
     change({ script: next });
   }
 
@@ -77,19 +110,39 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
     try {
       setMusic({ name: file.name, audio: await decodeMusic(file) });
     } catch {
-      setError("Không mở được tệp nhạc này. Hãy thử tệp MP3 hoặc WAV khác.");
+      setError(t("Không mở được tệp nhạc này. Hãy thử tệp MP3 hoặc WAV khác."));
     }
   }
 
+  const linesOf = (speaker: string) => {
+    const texts = new Map(cues.flatMap((c, i) => (c.speaker === speaker && isMic(requests[i]) ? [[keys[i], c.text]] : [])));
+    return Array.from(texts, ([key, text]) => ({ key, text }));
+  };
+  async function keepVoice(key: string, audio: Float32Array<ArrayBuffer>) {
+    add({ [key]: audio });
+    void navigator.storage?.persist?.(); // ask the browser not to clear these on its own
+    if (!(await saveClip(key, audio, true))) setError(t("Trình duyệt không lưu được câu vừa thu. Hãy xuất tệp trước khi đóng trang."));
+  }
+
+  /** The keyboard's undo also takes this back, unlike a change made through state. */
+  function insert(tag: string) {
+    sheet.current!.focus();
+    document.execCommand("insertText", false, `${tag} `);
+  }
+
   // The script can change while its last lines are recorded, so an export reads the newest one.
-  const latest = useRef({ title, script, cues, keys, gap, study, music, volume, colorOf: markerOf });
+  const latest = useRef({ title, script, cues, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf });
   useEffect(() => {
-    latest.current = { title, script, cues, keys, gap, study, music, volume, colorOf: markerOf };
+    latest.current = { title, script, cues, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf };
   });
   async function getTake(): Promise<Take | null> {
     const ready = await record();
     if (!ready) return null;
-    const { cues, keys, gap, study, ...rest } = latest.current;
+    const { cues, keys, requests, gap, study, ...rest } = latest.current;
+    const missing = cues.filter((_, i) => isMic(requests[i]) && !ready[keys[i]]);
+    if (missing.length) {
+      throw new UserError(t("Còn {n} câu của {name} chưa thu.", { n: missing.length, name: nameOf(missing[0].speaker) }));
+    }
     return { ...rest, cues, clips: ready, steps: buildSteps(cues, keys, ready, gap, study) };
   }
   async function quickSave() {
@@ -97,8 +150,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
     try {
       const take = await getTake();
       if (take) await saveMp3(take);
-    } catch {
-      setError("Không xuất được tệp. Hãy thử lại hoặc chọn định dạng khác.");
+    } catch (e) {
+      setError(e instanceof UserError ? e.message : t("Không xuất được tệp. Hãy thử lại hoặc chọn định dạng khác."));
     } finally {
       setIsSaving(false);
     }
@@ -147,44 +200,40 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   return (
     <main className="mx-auto max-w-6xl px-4 pb-48 sm:px-6">
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem]">
-        <section aria-label="Kịch bản" className="rounded-md bg-paper py-5 pr-5 pl-10 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10 sm:pl-14">
+        <section aria-label={t("Kịch bản")} className="rounded-md bg-paper py-5 pr-5 pl-10 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10 sm:pl-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <input
               type="text"
-              aria-label="Tên bài"
+              aria-label={t("Tên bài")}
               value={name}
               placeholder={title}
               onChange={(e) => change({ name: e.target.value })}
               className="w-full min-w-0 rounded-sm bg-transparent sm:w-auto sm:flex-1 font-display text-lg font-bold placeholder:text-ink"
             />
             <fieldset className="flex rounded-md border border-rule p-1 text-sm">
-              <legend className="sr-only">Cách đọc</legend>
+              <legend className="sr-only">{t("Cách đọc")}</legend>
               {[false, true].map((one) => (
                 <label
                   key={String(one)}
                   className="cursor-pointer rounded-sm px-3 py-1.5 font-medium has-checked:bg-ink has-checked:text-paper has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink"
                 >
                   <input type="radio" name="mode" checked={oneVoice === one} onChange={() => change({ oneVoice: one })} className="sr-only" />
-                  {one ? "Một giọng" : "Nhiều vai"}
+                  {one ? t("Một giọng") : t("Nhiều vai")}
                 </label>
               ))}
             </fieldset>
           </div>
           <p id="script-help" className="mt-3 text-sm text-faded">
-            {oneVoice ? (
-              "Dán bài viết, truyện hay ghi chú. Một giọng đọc hết từ đầu đến cuối."
-            ) : (
-              <>
-                Viết <b className="font-semibold text-ink">Tên: lời thoại</b> cho từng vai, hoặc dán đoạn hội thoại rồi bấm Tự phân vai.
-                Dòng không có tên do người kể đọc.
-              </>
-            )}{" "}
-            Thêm <b className="font-semibold text-ink">[nghỉ 2s]</b> để dừng lâu hơn.
+            <Rich>
+              {oneVoice
+                ? t("Dán bài viết, truyện hay ghi chú. Một giọng đọc hết từ đầu đến cuối.")
+                : t("Viết **Tên: lời thoại** cho từng vai, hoặc dán đoạn hội thoại rồi bấm Tự phân vai. Dòng không có tên do người kể đọc.")}
+            </Rich>
           </p>
           {!script.trim() && (
             <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
-              Thử bài mẫu:
-              {Object.entries(SAMPLES).map(([label, sample]) => (
+              {t("Thử bài mẫu:")}
+              {Object.entries(samples()).map(([label, sample]) => (
                 <button key={label} type="button" onClick={() => change({ ...sample, oneVoice: false })} className="font-medium underline underline-offset-4">
                   {label}
                 </button>
@@ -193,7 +242,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           )}
           <div className={`mt-3 mb-6 flex-wrap items-center gap-x-4 gap-y-2 text-sm ${oneVoice ? "hidden" : "flex"}`}>
             <button type="button" onClick={castScript} className="rounded-md border border-ink px-4 py-2 font-semibold hover:bg-desk">
-              Tự phân vai
+              {t("Tự phân vai")}
             </button>
             <p role="status">{castNote?.text}</p>
             {castNote?.before !== undefined && (
@@ -205,7 +254,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 }}
                 className="font-medium underline underline-offset-4"
               >
-                Hoàn tác
+                {t("Hoàn tác")}
               </button>
             )}
           </div>
@@ -225,7 +274,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
             <textarea
               id="script"
               ref={sheet}
-              aria-label="Kịch bản"
+              aria-label={t("Kịch bản")}
               aria-describedby="script-help"
               value={script}
               onChange={(e) => {
@@ -233,7 +282,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 setCastNote(null);
               }}
               spellCheck={false}
-              placeholder="Dán đoạn văn, truyện hay kịch bản vào đây…"
+              placeholder={t("Dán đoạn văn, truyện hay kịch bản vào đây…")}
               className="absolute inset-0 size-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-faded"
             />
           </div>
@@ -241,97 +290,105 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
 
         <section aria-labelledby="cast-title">
           <h2 id="cast-title" className="mb-3 font-display text-lg font-bold">
-            {oneVoice ? "Giọng đọc" : "Phân vai"}
+            {oneVoice ? t("Giọng đọc") : t("Phân vai")}
           </h2>
-          {speakers.length === 0 && <p className="text-sm text-faded">Giọng đọc sẽ hiện ở đây khi có chữ để đọc.</p>}
+          {speakers.length === 0 && <p className="text-sm text-faded">{t("Giọng đọc sẽ hiện ở đây khi có chữ để đọc.")}</p>}
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-1">
             {speakers.map((speaker) => (
               <CastMember
                 key={speaker}
-                name={speaker}
+                name={nameOf(speaker)}
                 role={cast[speaker]}
+                lines={linesOf(speaker)}
+                clips={clips}
+                onRecord={() => setRecordingFor(speaker)}
                 marker={markerOf(speaker)}
                 onChange={(role) => change({ edits: { ...edits, [speaker]: { ...edits[speaker], ...role } } })}
               />
             ))}
           </ul>
           <div className="mt-6 divide-y divide-rule border-y border-rule">
-            <Option title="Khoảng nghỉ giữa các câu">
+            <Option title={t("Chèn vào kịch bản")}>
+              <p className="text-faded">{t("Đặt con trỏ vào chỗ cần chèn rồi bấm.")}</p>
+              <Tags title={t("Cách đọc, tới hết dòng")} tags={[...STYLES.map((s) => `[${s[uiLang()]}]`), `[${t("nghỉ")} 1s]`]} onPick={insert} />
+              <Tags title={t("Hiệu ứng âm thanh")} tags={Object.values(SOUNDS).map((s) => `[${t("tiếng")}: ${s[uiLang()]}]`)} onPick={insert} />
+            </Option>
+            <Option title={t("Khoảng nghỉ giữa các câu")}>
               <label className="flex items-center gap-3">
-                <span className="sr-only">Khoảng nghỉ</span>
+                <span className="sr-only">{t("Khoảng nghỉ")}</span>
                 <input type="range" min={0} max={2} step={0.05} value={gap} onChange={(e) => change({ gap: Number(e.target.value) })} className="min-w-0 flex-1 accent-ink" />
                 <span className="w-14 text-right tabular-nums">{gap.toFixed(2)} s</span>
               </label>
             </Option>
-            <Option title="Học ngoại ngữ">
+            <Option title={t("Học ngoại ngữ")}>
               <label className="flex items-center justify-between gap-3">
-                Đọc mỗi câu
+                {t("Đọc mỗi câu")}
                 <select
                   value={study.repeat}
                   onChange={(e) => change({ study: { ...study, repeat: Number(e.target.value) } })}
                   className="rounded-md border border-rule bg-paper px-3 py-2"
                 >
-                  {[1, 2, 3, 5].map((n) => (
+                  {REPEATS.map((n) => (
                     <option key={n} value={n}>
-                      {n} lần
+                      {t("{n} lần", { n })}
                     </option>
                   ))}
                 </select>
               </label>
               <label className="mt-3 flex items-center gap-3">
                 <input type="checkbox" checked={study.shadow} onChange={(e) => change({ study: { ...study, shadow: e.target.checked } })} className="size-4 accent-ink" />
-                Chừa thời gian để nói theo
+                {t("Chừa thời gian để nói theo")}
               </label>
               <label className="mt-3 flex items-center gap-3">
                 <input type="checkbox" checked={study.slow} onChange={(e) => change({ study: { ...study, slow: e.target.checked } })} className="size-4 accent-ink" />
-                Đọc chậm
+                {t("Đọc chậm")}
               </label>
               <p className="mt-3 text-faded">
-                Viết <b className="font-semibold text-ink">câu gốc // bản dịch</b> để hiện bản dịch khi nghe, trong phụ đề và video. Bản dịch không được đọc.
+                <Rich>{t("Viết **câu gốc // bản dịch** để hiện bản dịch khi nghe, trong phụ đề và video. Bản dịch không được đọc.")}</Rich>
               </p>
             </Option>
-            <Option title="Cách đọc riêng">
+            <Option title={t("Cách đọc riêng")}>
               <label>
-                <span className="text-faded">Mỗi dòng một từ, dùng cho tên riêng và từ viết tắt.</span>
+                <span className="text-faded">{t("Mỗi dòng một từ, dùng cho tên riêng và từ viết tắt.")}</span>
                 <textarea
                   value={readings}
                   onChange={(e) => change({ readings: e.target.value })}
                   rows={4}
                   spellCheck={false}
-                  placeholder={"OpenAI = âu pen ây ai\nKPI = ca pi ai"}
+                  placeholder={t("OpenAI = âu pen ây ai\nKPI = ca pi ai")}
                   className="mt-2 w-full rounded-md border border-rule bg-paper p-3 placeholder:text-faded focus-visible:border-ink"
                 />
               </label>
             </Option>
-            <Option title="Nhạc nền">
+            <Option title={t("Nhạc nền")}>
               <input
                 type="file"
                 accept="audio/*"
-                aria-label="Chọn tệp nhạc nền"
+                aria-label={t("Chọn tệp nhạc nền")}
                 onChange={(e) => pickMusic(e.target.files?.[0])}
                 className="w-full file:mr-3 file:rounded-md file:border file:border-solid file:border-ink file:bg-transparent file:px-3 file:py-2 file:font-semibold"
               />
               {music ? (
                 <>
                   <label className="mt-3 flex items-center gap-3">
-                    Âm lượng
+                    {t("Âm lượng")}
                     <input type="range" min={0.05} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} className="min-w-0 flex-1 accent-ink" />
                     <span className="w-10 text-right tabular-nums">{Math.round(volume * 100)}%</span>
                   </label>
                   <button type="button" onClick={() => setMusic(null)} className="mt-2 font-medium underline underline-offset-4">
-                    Bỏ nhạc {music.name}
+                    {t("Bỏ nhạc {name}", { name: music.name })}
                   </button>
                 </>
               ) : (
-                <p className="mt-2 text-faded">Nhạc tự lặp lại và nhỏ đi khi có người nói.</p>
+                <p className="mt-2 text-faded">{t("Nhạc tự lặp lại và nhỏ đi khi có người nói.")}</p>
               )}
             </Option>
           </div>
           <p className="mt-4 text-sm text-faded">
-            Lần đầu, trình duyệt tải bộ giọng về máy: tiếng Việt 325 MB, tiếng Anh 92 MB, các tiếng khác 110 MB. Những lần sau dùng lại bản đã lưu.
+            {t("Lần đầu, trình duyệt tải bộ giọng về máy: tiếng Việt 325 MB, tiếng Anh 92 MB, các tiếng khác 110 MB. Những lần sau dùng lại bản đã lưu.")}
           </p>
           <p className="mt-3 hidden text-sm text-faded lg:block">
-            Phím tắt: phím cách để nghe hoặc dừng, ← → để chuyển câu, Ctrl+Enter để nghe từ chỗ con trỏ.
+            {t("Phím tắt: phím cách để nghe hoặc dừng, ← → để chuyển câu, Ctrl+Enter để nghe từ chỗ con trỏ.")}
           </p>
         </section>
       </div>
@@ -340,7 +397,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
         <div className="mx-auto flex min-h-24 max-w-6xl flex-col justify-center gap-3 px-4 py-4 sm:px-6">
           {(error || !isSaved) && (
             <p role="alert" className="text-sm text-[#ff9fc6]">
-              {error || "Trình duyệt không còn chỗ lưu, nên bài này sẽ mất khi đóng trang. Hãy xóa bớt bài cũ."}
+              {error || t("Trình duyệt không còn chỗ lưu, nên bài này sẽ mất khi đóng trang. Hãy xóa bớt bài cũ.")}
             </p>
           )}
           {progress && <Status download={speech.download} progress={progress} onStop={stop} />}
@@ -348,7 +405,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
             <Player
               ref={player}
               steps={steps}
-              clips={clips}
+              clips={heard}
               cues={cues}
               colors={colors}
               music={music}
@@ -358,19 +415,29 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               onTime={paint}
             >
               <button type="button" disabled={isSaving} onClick={quickSave} className={saveButton}>
-                {isSaving ? "Đang xuất…" : "Tải MP3"}
+                {isSaving ? t("Đang xuất…") : t("Tải MP3")}
               </button>
               <button type="button" aria-haspopup="dialog" onClick={() => setIsExporting(true)} className={saveButton}>
-                Xuất khác
+                {t("Xuất khác")}
               </button>
             </Player>
           ) : (
-            <p className="text-sm text-white/75">Chưa có chữ nào để đọc.</p>
+            <p className="text-sm text-white/75">{t("Chưa có chữ nào để đọc.")}</p>
           )}
         </div>
       </div>
       {isExporting && (
-        <ExportDialog roles={speakers.length} chapterCount={chapterCount} getTake={getTake} onClose={() => setIsExporting(false)} />
+        <ExportDialog
+          roles={speakers.length}
+          chapterCount={chapterCount}
+          scene={{ title, look, subs: subtitles(cues, steps), speakerOf: (cue) => ({ name: nameOf(cues[cue].speaker), color: markerOf(cues[cue].speaker) }) }}
+          onLook={(change) => setLook((l) => ({ ...l, ...change }))}
+          getTake={getTake}
+          onClose={() => setIsExporting(false)}
+        />
+      )}
+      {recordingFor && (
+        <RecordDialog speaker={nameOf(recordingFor)} lines={linesOf(recordingFor)} clips={clips} onRecorded={keepVoice} onClose={() => setRecordingFor(null)} />
       )}
     </main>
   );
@@ -392,21 +459,36 @@ function Option({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+function Tags({ title, tags, onPick }: { title: string; tags: string[]; onPick(tag: string): void }) {
+  return (
+    <div role="group" aria-label={title} className="mt-3">
+      <p className="mb-1.5 font-medium">{title}</p>
+      <div className="flex flex-wrap gap-1.5">
+        {tags.map((tag) => (
+          <button key={tag} type="button" onClick={() => onPick(tag)} className="rounded-md border border-rule bg-paper px-2 py-1.5 hover:border-ink">
+            {tag.slice(1, -1).replace(/^.*: /, "")}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Status(props: { download: { loaded: number; total: number } | null; progress: Progress; onStop(): void }) {
   const { download, progress, onStop } = props;
   const { done, total, secondsLeft } = progress;
   const left =
-    secondsLeft === undefined ? "" : secondsLeft < 60 ? ", còn chưa đến 1 phút" : `, còn khoảng ${Math.round(secondsLeft / 60)} phút`;
+    secondsLeft === undefined ? "" : secondsLeft < 60 ? t(", còn chưa đến 1 phút") : t(", còn khoảng {n} phút", { n: Math.round(secondsLeft / 60) });
   const label = download
-    ? `Đang tải giọng: ${megabytes(download.loaded)} / ${megabytes(download.total)} MB`
-    : `Đang tạo câu ${done + 1} / ${total}${left}`;
+    ? t("Đang tải giọng: {loaded} / {total} MB", { loaded: megabytes(download.loaded), total: megabytes(download.total) })
+    : t("Đang tạo câu {n} / {total}", { n: done + 1, total }) + left;
   const ratio = download ? download.loaded / download.total : done / total;
   return (
     <div className="flex items-center gap-4 text-sm">
       <p className="tabular-nums">{label}</p>
       <progress aria-label={label} value={ratio || 0} className="block h-1.5 min-w-0 flex-1 appearance-none overflow-hidden rounded-full bg-white/20 [&::-moz-progress-bar]:bg-[#ffe14d] [&::-webkit-progress-bar]:bg-transparent [&::-webkit-progress-value]:bg-[#ffe14d]" />
       <button type="button" onClick={onStop} className="font-medium underline underline-offset-4">
-        Dừng tạo
+        {t("Dừng tạo")}
       </button>
     </div>
   );
@@ -436,7 +518,7 @@ function Highlights(props: {
               <button
                 type="button"
                 tabIndex={-1}
-                title="Nghe từ câu này"
+                title={t("Nghe từ câu này")}
                 onClick={() => onPlay(i)}
                 className="absolute -left-9 mt-1 grid size-7 place-items-center rounded-sm text-faded hover:bg-desk hover:text-ink"
               >
@@ -469,27 +551,42 @@ function Highlights(props: {
   );
 }
 
-function CastMember(props: { name: string; role: Role; marker: string; onChange(role: Partial<Role>): void }) {
-  const { name, role, marker, onChange } = props;
+function CastMember(props: {
+  name: string;
+  role: Role;
+  marker: string;
+  /** What the user has to record, if this role is theirs. */
+  lines: { key: string; text: string }[];
+  clips: Clips;
+  onRecord(): void;
+  onChange(role: Partial<Role>): void;
+}) {
+  const { name, role, marker, lines, clips, onRecord, onChange } = props;
   return (
     <li className="rounded-md bg-paper p-4 shadow-sm">
       <h3 className="w-fit max-w-full truncate rounded-xs px-1.5 font-semibold text-[#16212c]" style={{ background: marker }}>
         {name}
       </h3>
       <VoicePicker speaker={name} value={role.voice} onChange={(voice) => onChange({ voice })} />
-      <label className="mt-3 flex items-center gap-3 text-sm">
-        Tốc độ
-        <input
-          type="range"
-          min={0.7}
-          max={1.4}
-          step={0.1}
-          value={role.speed}
-          onChange={(e) => onChange({ speed: Number(e.target.value) })}
-          className="min-w-0 flex-1 accent-ink"
-        />
-        <span className="w-8 text-right tabular-nums">{role.speed.toFixed(1)}×</span>
-      </label>
+      {role.voice === MIC ? (
+        <button type="button" aria-haspopup="dialog" onClick={onRecord} className="mt-3 w-full rounded-md bg-ink px-3 py-2.5 text-sm font-semibold text-paper">
+          {t("Thu âm ({done} / {total} câu)", { done: lines.filter((l) => clips[l.key]).length, total: lines.length })}
+        </button>
+      ) : (
+        <label className="mt-3 flex items-center gap-3 text-sm">
+          {t("Tốc độ")}
+          <input
+            type="range"
+            min={0.7}
+            max={1.4}
+            step={0.1}
+            value={role.speed}
+            onChange={(e) => onChange({ speed: Number(e.target.value) })}
+            className="min-w-0 flex-1 accent-ink"
+          />
+          <span className="w-8 text-right tabular-nums">{role.speed.toFixed(1)}×</span>
+        </label>
+      )}
     </li>
   );
 }

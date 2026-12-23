@@ -1,6 +1,6 @@
 "use client";
 
-export function ThemeToggle() {
+export function ThemeToggle({ label }: { label: string }) {
   function toggle() {
     const root = document.documentElement;
     const isDark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
@@ -11,7 +11,7 @@ export function ThemeToggle() {
   }
   return (
     <button type="button" onClick={toggle} className="rounded-sm font-medium text-ink underline underline-offset-4">
-      Đổi nền sáng/tối
+      {label}
     </button>
   );
 }
