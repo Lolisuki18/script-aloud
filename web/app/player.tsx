@@ -119,12 +119,12 @@ export function Player(props: {
           <span className="text-white/75">{current.translation}</span>
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <button type="button" onClick={toggle} className="flex w-36 items-center justify-center gap-2 rounded-md bg-[#ffe14d] py-3 font-semibold text-[#16212c] hover:bg-[#ffeb85]">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-5 sm:gap-y-3">
+        <button type="button" onClick={toggle} className="flex w-28 items-center justify-center gap-2 rounded-md bg-[#ffe14d] py-2.5 text-sm sm:w-36 sm:py-3 sm:text-base font-semibold text-[#16212c] hover:bg-[#ffeb85]">
           {mode === "idle" ? <Play className="fill-current" /> : mode === "waiting" ? <LoaderCircle className="motion-safe:animate-spin" /> : <Pause className="fill-current" />}
           {mode === "idle" ? t("Nghe") : mode === "waiting" ? t("Đang chờ…") : t("Tạm dừng")}
         </button>
-        <div className="relative order-last h-11 w-full rounded-sm has-focus-visible:outline-3 has-focus-visible:outline-white sm:order-0 sm:w-auto sm:flex-1">
+        <div className="relative order-first h-7 w-full rounded-sm has-focus-visible:outline-3 has-focus-visible:outline-white sm:order-0 sm:h-11 sm:w-auto sm:flex-1">
           <svg aria-hidden viewBox={`0 0 ${BARS} 44`} preserveAspectRatio="none" className="size-full">
             {bars.map((bar, i) => (
               <rect
@@ -150,7 +150,7 @@ export function Player(props: {
             className="absolute inset-0 size-full cursor-pointer opacity-0"
           />
         </div>
-        <p className="text-sm tabular-nums">
+        <p className="text-xs tabular-nums sm:text-sm">
           {clock(time)} / {clock(duration)}
         </p>
         <div className="ml-auto flex gap-2">{children}</div>

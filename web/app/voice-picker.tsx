@@ -6,10 +6,12 @@ import { Dialog } from "./dialog";
 
 const about = (v: Voice) => (v.accent ? `${t(v.gender)}, ${t(v.accent)}` : t(v.gender));
 
+export const voiceName = (id: string) => VOICES.find((v) => v.id === id)?.name ?? t("Giọng của bạn");
+
 export function VoicePicker({ speaker, value, onChange }: { speaker: string; value: string; onChange(voice: string): void }) {
   const [isOpen, setIsOpen] = useState(false);
   const voice = VOICES.find((v) => v.id === value); // none for the user's own voice
-  const label = voice?.name ?? t("Giọng của bạn");
+  const label = voiceName(value);
   return (
     <>
       <button
@@ -25,11 +27,17 @@ export function VoicePicker({ speaker, value, onChange }: { speaker: string; val
         <span className="shrink-0 font-medium underline underline-offset-4">{t("Đổi giọng")}</span>
       </button>
       {isOpen && (
-        <Dialog title={t("Giọng của {name}", { name: speaker })} onClose={() => setIsOpen(false)}>
-          <VoiceList speaker={speaker} current={value} onChange={onChange} />
-        </Dialog>
+        <VoiceDialog speaker={speaker} value={value} onChange={onChange} onClose={() => setIsOpen(false)} />
       )}
     </>
+  );
+}
+
+export function VoiceDialog({ speaker, value, onChange, onClose }: { speaker: string; value: string; onChange(voice: string): void; onClose(): void }) {
+  return (
+    <Dialog title={t("Giọng của {name}", { name: speaker })} onClose={onClose}>
+      <VoiceList speaker={speaker} current={value} onChange={onChange} />
+    </Dialog>
   );
 }
 

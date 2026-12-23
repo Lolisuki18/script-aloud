@@ -7,6 +7,7 @@ import type { UiLang } from "@/lib/i18n";
 import { TELEGRAM } from "@/lib/report";
 import { Offline } from "./offline";
 import { StudioLoader } from "./studio-loader";
+import { HEADER_LINK } from "./header-link";
 import { ThemeToggle } from "./theme-toggle";
 import "./globals.css";
 
@@ -113,30 +114,31 @@ export function Home({ lang }: { lang: UiLang }) {
   const { promise, theme, contact, headline, other, about } = COPY[lang];
   return (
     <>
-      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pt-6 sm:px-6">
+      <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pt-3 sm:px-6 sm:pt-6">
         <p className="flex items-center gap-2.5 font-display text-xl font-bold tracking-tight">
           <Logo />
           ScriptAloud
         </p>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-faded">
-          <p>{promise}</p>
+        {/* On phones these are icons, so the script fits on the first screen. */}
+        <div className="-mr-2.5 flex items-center text-sm text-faded sm:mr-0 sm:flex-wrap sm:gap-x-4 sm:gap-y-2">
+          <p className="hidden sm:block">{promise}</p>
           <ThemeToggle label={theme} />
-          <Link href={other.href} lang={other.lang} prefetch={false} className="inline-flex items-center gap-1.5 rounded-sm font-medium text-ink underline underline-offset-4">
-            <Languages />
-            {other.label}
+          <Link href={other.href} lang={other.lang} prefetch={false} className={HEADER_LINK}>
+            <Languages className="max-sm:size-5" />
+            <span className="max-sm:sr-only">{other.label}</span>
           </Link>
-          <a href={TELEGRAM} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-sm font-medium text-ink underline underline-offset-4">
-            <Send />
-            {contact}
+          <a href={TELEGRAM} target="_blank" rel="noopener noreferrer" className={HEADER_LINK}>
+            <Send className="max-sm:size-5" />
+            <span className="max-sm:sr-only">{contact}</span>
           </a>
         </div>
       </header>
-      <h1 className="mx-auto max-w-6xl px-4 pt-10 pb-8 font-display text-4xl leading-[1.15] font-bold tracking-tight text-balance sm:px-6 sm:text-6xl">
+      <h1 className="mx-auto max-w-6xl px-4 pt-3 pb-4 font-display text-[clamp(1rem,5.6vw,2rem)] leading-[1.25] font-bold tracking-tight text-balance sm:px-6 sm:pt-10 sm:pb-8 sm:text-6xl sm:leading-[1.15]">
         {headline[0]} <span className="stroke headline-stroke">{headline[1]}</span>
       </h1>
       <StudioLoader />
       {/* The player bar covers the bottom of the page. */}
-      <section className="mx-auto max-w-6xl px-4 pt-14 pb-56 sm:px-6">
+      <section className="mx-auto max-w-6xl px-4 pt-14 pb-40 sm:px-6">
         <h2 className="font-display text-2xl font-bold tracking-tight">{about.title}</h2>
         <p className="mt-3 max-w-[65ch]">{about.text}</p>
         <h2 className="mt-10 font-display text-2xl font-bold tracking-tight">{about.questions}</h2>

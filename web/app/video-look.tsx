@@ -1,8 +1,9 @@
-import { UserRound, X } from "lucide-react";
+import { ImagePlus, UserRound } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { UserError, t } from "@/lib/i18n";
 import type { Slot } from "@/lib/media";
-import { type Look, type Scene, drawFace, painter } from "@/lib/video";
+import { type Look, type Scene, painter } from "@/lib/video";
+import { FileChip, Thumb } from "./file-chip";
 
 export type VideoRole = { speaker: string; name: string; color: string };
 
@@ -30,8 +31,7 @@ export function VideoLook(props: {
   });
 
   /** Null takes the picture away. */
-  async function pick(slot: Slot, file: File | null | undefined) {
-    if (file === undefined) return;
+  async function pick(slot: Slot, file: File | null) {
     setError("");
     try {
       await onFile(slot, file);
@@ -53,53 +53,33 @@ export function VideoLook(props: {
             </label>
           ))}
         </fieldset>
-        <label className="mt-3 block">
-          <span className="font-semibold">{t("Ảnh nền")}</span>
-          <input
-            type="file"
-            accept="image/*"
-            onChange={(e) => pick("image", e.target.files?.[0])}
-            className="mt-1 w-full file:mr-3 file:rounded-md file:border file:border-solid file:border-ink file:bg-transparent file:px-3 file:py-1.5 file:font-semibold"
-          />
-        </label>
-        {look.image && (
-          <button type="button" onClick={() => pick("image", null)} className="mt-2 font-medium underline underline-offset-4">
-            {t("Bỏ ảnh nền")}
-          </button>
-        )}
+        <p className="mt-3 mb-1.5 font-semibold">{t("Ảnh nền")}</p>
+        <FileChip
+          picture={look.image ? <Thumb image={look.image} className="rounded-xs" /> : <ImagePlus className="text-faded" />}
+          label={look.image ? t("Đổi ảnh") : t("Chọn ảnh")}
+          hint={t("Chọn ảnh nền")}
+          accept="image/*"
+          onFile={(file) => pick("image", file)}
+          removeLabel={look.image && t("Bỏ ảnh nền")}
+        />
         <fieldset className="mt-3">
           <legend className="mb-1.5 font-semibold">{t("Ảnh từng vai")}</legend>
           <div className="flex flex-wrap gap-1.5">
             {roles.map(({ speaker, name, color }) => {
               const face = look.faces[speaker];
               return (
-                <span key={speaker} className="inline-flex max-w-full items-center rounded-md border border-rule has-[input:focus-visible]:outline-3 has-[input:focus-visible]:outline-ink">
-                  <label className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 px-2 py-1.5">
-                    {face ? <Face image={face} /> : <UserRound className="rounded-full text-[#16212c]" style={{ background: color }} />}
-                    <span className="truncate">{name}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      aria-label={t("Chọn ảnh cho {name}", { name })}
-                      className="sr-only"
-                      onChange={(e) => {
-                        setShown(name);
-                        void pick(`face/${speaker}`, e.target.files?.[0]);
-                        e.target.value = ""; // so the same picture can be chosen again
-                      }}
-                    />
-                  </label>
-                  {face && (
-                    <button
-                      type="button"
-                      aria-label={t("Bỏ ảnh của {name}", { name })}
-                      onClick={() => pick(`face/${speaker}`, null)}
-                      className="p-1.5"
-                    >
-                      <X />
-                    </button>
-                  )}
-                </span>
+                <FileChip
+                  key={speaker}
+                  picture={face ? <Thumb image={face} className="rounded-full" /> : <UserRound className="rounded-full text-[#16212c]" style={{ background: color }} />}
+                  label={name}
+                  hint={t("Chọn ảnh cho {name}", { name })}
+                  accept="image/*"
+                  onFile={(file) => {
+                    setShown(name);
+                    void pick(`face/${speaker}`, file);
+                  }}
+                  removeLabel={face && t("Bỏ ảnh của {name}", { name })}
+                />
               );
             })}
           </div>
@@ -112,14 +92,4 @@ export function VideoLook(props: {
       </div>
     </div>
   );
-}
-
-function Face({ image }: { image: ImageBitmap }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const c = canvas.current!.getContext("2d")!;
-    c.clearRect(0, 0, 48, 48);
-    drawFace(c, image, 0, 0, 48);
-  }, [image]);
-  return <canvas ref={canvas} aria-hidden width={48} height={48} className="size-6 shrink-0" />;
 }

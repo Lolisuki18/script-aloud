@@ -2,8 +2,8 @@
 
 import {
   ArrowUpDown, AudioLines, Bell, BellRing, BookA, Clock, CloudLightning, CloudRain, DoorClosed, Download, FileOutput, Footprints, Gauge, GraduationCap,
-  HeartPulse, type LucideIcon, Mic, Music as MusicNote, PartyPopper, Pause, Pencil, Phone, Play, Plus, Rabbit, RotateCcw, Sparkles, Timer, Turtle,
-  Undo2, User, Users, Volume1, Volume2, VolumeX, WandSparkles, Waves, Wind,
+  HeartPulse, LoaderCircle, type LucideIcon, Mic, Music as MusicNote, PartyPopper, Pause, Pencil, Phone, Play, Plus, Rabbit, RotateCcw, Sparkles, Timer, Turtle,
+  Undo2, Upload, User, Users, Volume1, Volume2, VolumeX, WandSparkles, Waves, Wind,
 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SAMPLE_RATE, decodeMusic } from "@/lib/audio";
@@ -23,11 +23,12 @@ import type { useSpeech } from "@/lib/use-speech";
 import type { Look } from "@/lib/video";
 import { ArrangeDialog } from "./arrange-dialog";
 import { ExportDialog, type Take, saveMp3 } from "./export-dialog";
+import { FileChip } from "./file-chip";
 import { Player, type PlayerHandle } from "./player";
 import { RecordDialog } from "./record-dialog";
 import { Report } from "./report";
 import { Rich } from "./rich";
-import { VoicePicker } from "./voice-picker";
+import { VoiceDialog, VoicePicker, voiceName } from "./voice-picker";
 
 const MARKERS = ["#ffe14d", "#8debb0", "#ff9fc6", "#8fd0ff", "#ffb672", "#c7b2ff"];
 const NO_MARKER = "#c3ccd4"; // a sound effect outside any role
@@ -85,6 +86,9 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   const [{ music, image, faces }, setMedia] = useState<Media>({ music: null, image: null, faces: {} });
   const look: Look = { style: videoStyle, image, faces };
   const [castNote, setCastNote] = useState<{ text: string; before?: string } | null>(null);
+  const [touched, setTouched] = useState<{ speaker: string; left: number; top: number } | null>(null); // the name clicked in the script
+  const [pickingFor, setPickingFor] = useState<string | null>(null);
+  const [isInserting, setIsInserting] = useState(false);
   const [isArranging, setIsArranging] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [recordingFor, setRecordingFor] = useState<string | null>(null);
@@ -132,6 +136,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   }, [cues, requests, keys, clips]);
   const steps = useMemo(() => buildSteps(cues, keys, heard, gap, study), [cues, keys, heard, gap, study]);
 
+  const editRole = (speaker: string, role: Partial<Role>) => change({ edits: { ...edits, [speaker]: { ...edits[speaker], ...role } } });
   const speakers = Object.keys(cast);
   const markerOf = (speaker: string) => MARKERS[speakers.indexOf(speaker) % MARKERS.length] ?? NO_MARKER;
   const colors = useMemo(() => {
@@ -153,8 +158,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
     if (file) void navigator.storage?.persist?.(); // ask the browser not to clear these on its own
     if (!(await saveMedia(id, slot, file))) throw new UserError(t("Trình duyệt không lưu được tệp này, nên lần sau bạn phải chọn lại."));
   }
-  async function pickMusic(file: File | null | undefined) {
-    if (file === undefined) return;
+  async function pickMusic(file: File | null) {
     setError("");
     try {
       await keepFile("music", file);
@@ -249,7 +253,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   return (
     <main className="mx-auto max-w-6xl px-4 sm:px-6">
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem] lg:grid-rows-[auto_1fr]">
-        <section aria-label={t("Kịch bản")} className="rounded-md bg-paper py-5 pr-5 pl-10 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10 sm:pl-14">
+        <section aria-label={t("Kịch bản")} className="rounded-md bg-paper py-4 pr-4 pl-10 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10 sm:pl-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="-ml-2 flex w-full min-w-0 cursor-text items-center gap-2 rounded-md border border-transparent px-2 py-1 hover:border-rule has-focus-visible:outline-3 has-focus-visible:outline-ink sm:w-auto sm:flex-1">
               <Pencil className="text-faded" />
@@ -277,7 +281,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               ))}
             </fieldset>
           </div>
-          <p id="script-help" className="mt-3 text-sm text-faded">
+          {/* Hidden once the script shows that its writer knows. Screen readers can still ask for it. */}
+          <p id="script-help" hidden={oneVoice ? !!script.trim() : speakers.some((s) => s !== NARRATOR)} className="mt-3 text-sm text-faded">
             <Rich>
               {oneVoice
                 ? t("Dán bài viết, truyện hay ghi chú. Một giọng đọc hết từ đầu đến cuối.")
@@ -294,7 +299,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               ))}
             </p>
           )}
-          <div className="my-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+          <div className="mt-3 mb-4 flex flex-wrap items-center gap-2 text-sm sm:mt-4 sm:mb-6">
             {!oneVoice && (
               <button type="button" onClick={castScript} className={sheetButton}>
                 <WandSparkles />
@@ -305,7 +310,13 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               <ArrowUpDown />
               {t("Sắp xếp câu")}
             </button>
-            <p role="status">{castNote?.text}</p>
+            <button type="button" aria-expanded={isInserting} onClick={() => setIsInserting(!isInserting)} className={`${sheetButton} aria-expanded:bg-ink aria-expanded:text-paper`}>
+              <Sparkles />
+              {t("Chèn")}
+            </button>
+            <p role="status" className="empty:hidden sm:ml-2">
+              {castNote?.text}
+            </p>
             {castNote?.before !== undefined && (
               <button
                 type="button"
@@ -320,8 +331,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               </button>
             )}
           </div>
-          <div className="mb-6 border-y border-rule">
-            <Option Icon={Sparkles} title={t("Chèn vào kịch bản")}>
+          {isInserting && (
+            <div role="group" aria-label={t("Chèn vào kịch bản")} className="mb-6 border-y border-rule py-4 text-sm">
               <p className="text-faded">{t("Đặt con trỏ vào chỗ cần chèn rồi bấm.")}</p>
               <Tags title={t("Cách đọc, tới hết dòng")} tags={[...STYLES.map((s, i) => [`[${s[uiLang()]}]`, STYLE_ICONS[i]] as const), [`[${t("nghỉ")} 1s]`, Pause]]} onPick={insert} />
               <Tags
@@ -333,10 +344,14 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 onPick={insert}
               />
               <Tags title={t("Hiệu ứng âm thanh")} tags={Object.entries(SOUND_ICONS).map(([id, Icon]) => [`[${t("tiếng")}: ${SOUNDS[id as keyof typeof SOUNDS][uiLang()]}]`, Icon])} onPick={insert} />
-            </Option>
-          </div>
+            </div>
+          )}
           {/* The highlights sit behind a see-through textarea holding the same text. */}
-          <div className="relative min-h-80 text-lg leading-9 wrap-break-word whitespace-pre-wrap">
+          <div
+            className="relative min-h-80 text-lg leading-9 wrap-break-word whitespace-pre-wrap"
+            onBlur={(e) => e.currentTarget.contains(e.relatedTarget) || setTouched(null)}
+            onKeyDown={(e) => e.key === "Escape" && setTouched(null)}
+          >
             <div aria-hidden className="text-transparent">
               <Highlights
                 script={script}
@@ -357,11 +372,32 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               onChange={(e) => {
                 change({ script: e.target.value });
                 setCastNote(null);
+                setTouched(null);
+              }}
+              onClick={(e) => {
+                // The names lie behind this field.
+                const mark = document.elementsFromPoint(e.clientX, e.clientY).find((el): el is HTMLElement => el.matches(".name-mark"));
+                setTouched(mark ? { speaker: mark.textContent, left: mark.offsetLeft, top: mark.offsetTop } : null);
               }}
               spellCheck={false}
               placeholder={t("Dán đoạn văn, truyện hay kịch bản vào đây…")}
               className="absolute inset-0 size-full resize-none overflow-hidden bg-transparent outline-none placeholder:text-faded"
             />
+            {/* A button of its own, so a click on a name can still edit it. */}
+            {touched && cast[touched.speaker] && (
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onMouseDown={(e) => e.preventDefault()} // keeps the cursor in the script
+                onClick={() => setPickingFor(touched.speaker)}
+                style={{ left: touched.left, top: touched.top - 38 }}
+                className="absolute z-10 inline-flex items-center gap-2 rounded-md bg-ink px-3 py-1.5 text-sm leading-5 whitespace-nowrap text-paper shadow-lg"
+              >
+                <AudioLines />
+                {voiceName(cast[touched.speaker].voice)}
+                <span className="font-semibold underline underline-offset-4">{t("Đổi giọng")}</span>
+              </button>
+            )}
           </div>
         </section>
 
@@ -385,7 +421,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 clips={clips}
                 onRecord={() => setRecordingFor(speaker)}
                 marker={markerOf(speaker)}
-                onChange={(role) => change({ edits: { ...edits, [speaker]: { ...edits[speaker], ...role } } })}
+                onChange={(role) => editRole(speaker, role)}
               />
             ))}
           </ul>
@@ -393,14 +429,14 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
 
         <section aria-label={t("Tùy chọn")}>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Option isCard Icon={Timer} title={t("Khoảng nghỉ giữa các câu")}>
+            <Option Icon={Timer} title={t("Khoảng nghỉ giữa các câu")}>
               <label className="flex items-center gap-3">
                 <span className="sr-only">{t("Khoảng nghỉ")}</span>
                 <input type="range" min={0} max={2} step={0.05} value={gap} onChange={(e) => change({ gap: Number(e.target.value) })} className="min-w-0 flex-1 accent-ink" />
                 <span className="w-14 text-right tabular-nums">{gap.toFixed(2)} s</span>
               </label>
             </Option>
-            <Option isCard Icon={GraduationCap} title={t("Học ngoại ngữ")}>
+            <Option Icon={GraduationCap} title={t("Học ngoại ngữ")}>
               <label className="flex items-center justify-between gap-3">
                 {t("Đọc mỗi câu")}
                 <select
@@ -427,7 +463,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 <Rich>{t("Viết **câu gốc // bản dịch** để hiện bản dịch khi nghe, trong phụ đề và video. Bản dịch không được đọc.")}</Rich>
               </p>
             </Option>
-            <Option isCard Icon={BookA} title={t("Cách đọc riêng")}>
+            <Option Icon={BookA} title={t("Cách đọc riêng")}>
               <label>
                 <span className="text-faded">{t("Mỗi dòng một từ, dùng cho tên riêng và từ viết tắt.")}</span>
                 <textarea
@@ -440,25 +476,21 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 />
               </label>
             </Option>
-            <Option isCard Icon={MusicNote} title={t("Nhạc nền")}>
-              <input
-                type="file"
+            <Option Icon={MusicNote} title={t("Nhạc nền")}>
+              <FileChip
+                picture={music ? <MusicNote className="text-faded" /> : <Upload className="text-faded" />}
+                label={music?.name ?? t("Chọn nhạc")}
+                hint={t("Chọn tệp nhạc nền")}
                 accept="audio/*"
-                aria-label={t("Chọn tệp nhạc nền")}
-                onChange={(e) => pickMusic(e.target.files?.[0])}
-                className="w-full file:mr-3 file:rounded-md file:border file:border-solid file:border-ink file:bg-transparent file:px-3 file:py-2 file:font-semibold"
+                onFile={pickMusic}
+                removeLabel={music && t("Bỏ nhạc {name}", { name: music.name })}
               />
               {music ? (
-                <>
-                  <label className="mt-3 flex items-center gap-3">
-                    {t("Âm lượng")}
-                    <input type="range" min={0.05} max={1} step={0.05} value={volume} onChange={(e) => change({ volume: Number(e.target.value) })} className="min-w-0 flex-1 accent-ink" />
-                    <span className="w-10 text-right tabular-nums">{Math.round(volume * 100)}%</span>
-                  </label>
-                  <button type="button" onClick={() => pickMusic(null)} className="mt-2 font-medium underline underline-offset-4">
-                    {t("Bỏ nhạc {name}", { name: music.name })}
-                  </button>
-                </>
+                <label className="mt-3 flex items-center gap-3">
+                  {t("Âm lượng")}
+                  <input type="range" min={0.05} max={1} step={0.05} value={volume} onChange={(e) => change({ volume: Number(e.target.value) })} className="min-w-0 flex-1 accent-ink" />
+                  <span className="w-10 text-right tabular-nums">{Math.round(volume * 100)}%</span>
+                </label>
               ) : (
                 <p className="mt-2 text-faded">{t("Nhạc tự lặp lại và nhỏ đi khi có người nói.")}</p>
               )}
@@ -480,7 +512,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
       </div>
 
       <div className="fixed inset-x-0 bottom-0 bg-bar text-white [&_:focus-visible]:outline-white">
-        <div className="mx-auto flex min-h-24 max-w-6xl flex-col justify-center gap-3 px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-col justify-center gap-2 px-4 py-2.5 sm:min-h-24 sm:gap-3 sm:px-6 sm:py-4">
           {(error || !isSaved) && (
             <p role="alert" className="text-sm text-[#ff9fc6]">
               {error || t("Trình duyệt không còn chỗ lưu, nên bài này sẽ mất khi đóng trang. Hãy xóa bớt bài cũ.")}
@@ -501,13 +533,14 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               onNeed={record}
               onTime={paint}
             >
-              <button type="button" disabled={isSaving} onClick={quickSave} className={saveButton}>
-                <Download />
-                {isSaving ? t("Đang xuất…") : t("Tải MP3")}
+              <button type="button" aria-label={t("Tải MP3")} disabled={isSaving} onClick={quickSave} className={saveButton}>
+                {isSaving ? <LoaderCircle className="motion-safe:animate-spin" /> : <Download />}
+                <span className="sm:hidden">MP3</span>
+                <span className="max-sm:hidden">{isSaving ? t("Đang xuất…") : t("Tải MP3")}</span>
               </button>
               <button type="button" aria-haspopup="dialog" onClick={() => setIsExporting(true)} className={saveButton}>
-                <FileOutput />
-                {t("Xuất khác")}
+                <FileOutput className="max-sm:my-0.5" />
+                <span className="max-sm:sr-only">{t("Xuất khác")}</span>
               </button>
             </Player>
           ) : (
@@ -515,6 +548,9 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           )}
         </div>
       </div>
+      {pickingFor && cast[pickingFor] && (
+        <VoiceDialog speaker={nameOf(pickingFor)} value={cast[pickingFor].voice} onChange={(voice) => editRole(pickingFor, { voice })} onClose={() => setPickingFor(null)} />
+      )}
       {isArranging && (
         <ArrangeDialog
           script={script}
@@ -546,12 +582,12 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   );
 }
 
-const sheetButton = "inline-flex items-center gap-2 rounded-md border border-ink px-4 py-2 font-semibold hover:bg-desk disabled:opacity-40";
-const saveButton = "inline-flex items-center gap-2 rounded-md border border-white/50 px-4 py-2.5 text-sm font-semibold hover:bg-white/10 disabled:opacity-50";
+const sheetButton = "inline-flex items-center gap-2 rounded-md border border-ink px-3 py-1.5 font-semibold hover:bg-desk sm:px-4 sm:py-2 disabled:opacity-40";
+const saveButton = "inline-flex items-center gap-2 rounded-md border border-white/50 px-3 py-2.5 text-sm sm:px-4 font-semibold hover:bg-white/10 disabled:opacity-50";
 
-function Option({ Icon, title, isCard, children }: { Icon: LucideIcon; title: string; isCard?: boolean; children: ReactNode }) {
+function Option({ Icon, title, children }: { Icon: LucideIcon; title: string; children: ReactNode }) {
   return (
-    <details className={`group py-3 text-sm ${isCard ? "rounded-md bg-paper px-4 shadow-sm" : ""}`}>
+    <details className="group rounded-md bg-paper px-4 py-3 text-sm shadow-sm">
       <summary className="flex cursor-pointer list-none items-center gap-2.5 py-1 font-semibold">
         <Icon className="text-faded" />
         <span className="flex-1">{title}</span>

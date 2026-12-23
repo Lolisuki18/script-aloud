@@ -16,6 +16,7 @@
 - Nhạc nền, ảnh nền, ảnh từng vai được lưu cùng bài. **Tập tiếp theo** mở bài mới với cùng giọng, nhạc và ảnh.
 - Khi có lỗi bất ngờ, nút **Báo lỗi qua Telegram** chép sẵn thông tin trình duyệt và lỗi, không kèm kịch bản.
 - Bài mẫu đầu tiên nghe được ngay. Ứng dụng hỏi trước khi tải bộ giọng lần đầu.
+- Bấm vào tên nhân vật trong kịch bản để đổi giọng ngay tại chỗ.
 - Tự thu giọng cho một vai bằng micro, các vai còn lại do máy đọc.
 - Cách đọc riêng cho tên và từ viết tắt, nhạc nền tự nhỏ khi có người nói.
 - Nghe ngay khi đang tạo, bấm vào câu bất kỳ để nghe từ đó.

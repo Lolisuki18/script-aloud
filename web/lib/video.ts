@@ -91,7 +91,7 @@ const LABEL = 76;
 const FACE = 168;
 
 /** The middle of a picture, in a circle. */
-export function drawFace(c: CanvasRenderingContext2D, face: ImageBitmap, x: number, y: number, size: number) {
+function drawFace(c: CanvasRenderingContext2D, face: ImageBitmap, x: number, y: number, size: number) {
   const side = Math.min(face.width, face.height);
   c.save();
   c.beginPath();

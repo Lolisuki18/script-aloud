@@ -1,6 +1,7 @@
 "use client";
 
 import { SunMoon } from "lucide-react";
+import { HEADER_LINK } from "./header-link";
 
 export function ThemeToggle({ label }: { label: string }) {
   function toggle() {
@@ -12,9 +13,9 @@ export function ThemeToggle({ label }: { label: string }) {
     } catch {}
   }
   return (
-    <button type="button" onClick={toggle} className="inline-flex items-center gap-1.5 rounded-sm font-medium text-ink underline underline-offset-4">
-      <SunMoon />
-      {label}
+    <button type="button" onClick={toggle} className={HEADER_LINK}>
+      <SunMoon className="max-sm:size-5" />
+      <span className="max-sm:sr-only">{label}</span>
     </button>
   );
 }

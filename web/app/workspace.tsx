@@ -1,7 +1,7 @@
 "use client";
 
 import { Archive, CopyPlus, Download, FolderOpen, Link, Plus, Trash2 } from "lucide-react";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
 import { download } from "@/lib/download";
@@ -14,6 +14,7 @@ import { EMPTY, type Work, deleteWork, loadShelf, loadWork, newId, nextEpisode, 
 import { fromHash, isShared, toHash } from "@/lib/share";
 import { useSpeech } from "@/lib/use-speech";
 import { Dialog } from "./dialog";
+import { Menu } from "./menu";
 import { Report } from "./report";
 import { Rich } from "./rich";
 import { Studio } from "./studio";
@@ -23,6 +24,7 @@ const LONG_LINK = 4000; // chat apps start to cut links around here
 export function Workspace() {
   const [shelf, setShelf] = useState(() => loadShelf(firstScript()));
   const [error, setError] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
   const [round, setRound] = useState(0); // opens the script again when its files came from a backup
   const speech = useSpeech(); // kept here so changing scripts does not load the models again
@@ -146,8 +148,7 @@ export function Workspace() {
     open(id, { [id]: titleOf(EMPTY) });
   }
 
-  const button = "inline-flex items-center gap-2 rounded-md border border-ink px-4 py-2 font-semibold hover:bg-paper";
-  const link = "inline-flex items-center gap-1.5 px-2 py-2 font-medium underline underline-offset-4";
+  const button = "inline-flex items-center gap-2 rounded-md border border-ink px-3 py-2 font-semibold hover:bg-paper sm:px-4";
   return (
     <>
       <div className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center gap-2 px-4 text-sm sm:px-6">
@@ -155,7 +156,7 @@ export function Workspace() {
           aria-label={t("Bài đang mở")}
           value={shelf.open}
           onChange={(e) => open(e.target.value)}
-          className="w-full min-w-0 rounded-md border border-rule bg-paper px-3 py-2 sm:w-72"
+          className="min-w-0 flex-1 rounded-md border border-rule bg-paper px-3 py-2 sm:w-72 sm:flex-none"
         >
           {Object.entries(shelf.titles)
             .reverse()
@@ -166,38 +167,38 @@ export function Workspace() {
             ))}
         </select>
         <button type="button" onClick={() => add([EMPTY], { allowCopy: true })} className={button}>
-          <Plus />
-          {t("Bài mới")}
+          <Plus className="max-sm:my-0.5" />
+          <span className="max-sm:sr-only">{t("Bài mới")}</span>
         </button>
-        <button type="button" title={t("Bài mới với cùng giọng, nhạc và ảnh")} onClick={startNextEpisode} className={button}>
+        <button type="button" title={t("Bài mới với cùng giọng, nhạc và ảnh")} onClick={startNextEpisode} className={`${button} max-sm:hidden`}>
           <CopyPlus />
           {t("Tập tiếp theo")}
         </button>
-        <label className={`${button} cursor-pointer has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-ink`}>
+        <button type="button" onClick={() => picker.current!.click()} className={`${button} max-sm:hidden`}>
           <FolderOpen />
           {t("Mở tệp")}
-          <input
-            type="file"
-            accept=".txt,.md,.srt,.docx,.zip"
-            className="sr-only"
-            onChange={(e) => {
-              void openFile(e.target.files?.[0]);
-              e.target.value = ""; // so the same file can be opened again
-            }}
-          />
-        </label>
-        <button type="button" onClick={share} className={link}>
-          <Link />
-          {t("Chép link chia sẻ")}
         </button>
-        <button type="button" onClick={backup} className={link}>
-          <Archive />
-          {t("Sao lưu tất cả")}
-        </button>
-        <button type="button" onClick={remove} className={link}>
-          <Trash2 />
-          {t("Xóa bài")}
-        </button>
+        <Menu
+          label={t("Thêm")}
+          items={[
+            { Icon: CopyPlus, label: t("Tập tiếp theo"), isPhoneOnly: true, onPick: startNextEpisode },
+            { Icon: FolderOpen, label: t("Mở tệp"), isPhoneOnly: true, onPick: () => picker.current!.click() },
+            { Icon: Link, label: t("Chép link chia sẻ"), onPick: share },
+            { Icon: Archive, label: t("Sao lưu tất cả"), onPick: backup },
+            { Icon: Trash2, label: t("Xóa bài"), onPick: remove },
+          ]}
+        />
+        <input
+          ref={picker}
+          type="file"
+          aria-label={t("Mở tệp")}
+          accept=".txt,.md,.srt,.docx,.zip"
+          className="hidden"
+          onChange={(e) => {
+            void openFile(e.target.files?.[0]);
+            e.target.value = ""; // so the same file can be opened again
+          }}
+        />
         <p role="status" className="w-full empty:hidden">
           {note}
         </p>
