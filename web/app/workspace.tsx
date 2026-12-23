@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, CopyPlus, Download, FolderOpen, Link, Plus, Trash2 } from "lucide-react";
+import { Archive, BookOpen, CopyPlus, Download, FolderOpen, Link, Plus, Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
@@ -9,7 +9,7 @@ import { t } from "@/lib/i18n";
 import { readScriptFile } from "@/lib/import";
 import { type Media, deleteMedia, loadMedia, saveMedia } from "@/lib/media";
 import { explain } from "@/lib/report";
-import { firstScript } from "@/lib/samples";
+import { firstScript, samples } from "@/lib/samples";
 import { EMPTY, type Work, deleteWork, loadShelf, loadWork, newId, nextEpisode, rememberOpen, saveWork, titleOf } from "@/lib/saved";
 import { fromHash, isShared, toHash } from "@/lib/share";
 import { useSpeech } from "@/lib/use-speech";
@@ -26,6 +26,7 @@ export function Workspace() {
   const [error, setError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
+  const [isChoosing, setIsChoosing] = useState(false); // a sample
   const [round, setRound] = useState(0); // opens the script again when its files came from a backup
   const speech = useSpeech(); // kept here so changing scripts does not load the models again
 
@@ -174,6 +175,10 @@ export function Workspace() {
           <CopyPlus />
           {t("Tập tiếp theo")}
         </button>
+        <button type="button" aria-haspopup="dialog" onClick={() => setIsChoosing(true)} className={`${button} max-sm:hidden`}>
+          <BookOpen />
+          {t("Bài mẫu")}
+        </button>
         <button type="button" onClick={() => picker.current!.click()} className={`${button} max-sm:hidden`}>
           <FolderOpen />
           {t("Mở tệp")}
@@ -181,6 +186,7 @@ export function Workspace() {
         <Menu
           label={t("Thêm")}
           items={[
+            { Icon: BookOpen, label: t("Bài mẫu"), isPhoneOnly: true, onPick: () => setIsChoosing(true) },
             { Icon: CopyPlus, label: t("Tập tiếp theo"), isPhoneOnly: true, onPick: startNextEpisode },
             { Icon: FolderOpen, label: t("Mở tệp"), isPhoneOnly: true, onPick: () => picker.current!.click() },
             { Icon: Link, label: t("Chép link chia sẻ"), onPick: share },
@@ -215,6 +221,28 @@ export function Workspace() {
         speech={speech}
         onTitle={(title) => setShelf((s) => (s.titles[s.open] === title ? s : { ...s, titles: { ...s.titles, [s.open]: title } }))}
       />
+      {isChoosing && (
+        <Dialog title={t("Bài mẫu")} onClose={() => setIsChoosing(false)}>
+          <p className="text-sm text-faded">{t("Mở thành bài riêng, bài bạn đang viết vẫn còn nguyên.")}</p>
+          <ul className="mt-3 grid gap-2">
+            {Object.entries(samples()).map(([label, { about, work }]) => (
+              <li key={label}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsChoosing(false);
+                    void add([{ ...EMPTY, name: label, ...work }]);
+                  }}
+                  className="w-full rounded-md border border-rule px-4 py-3 text-left hover:border-ink"
+                >
+                  <b className="font-semibold">{label}</b>
+                  <span className="block text-sm text-faded">{about}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Dialog>
+      )}
       {speech.question && (
         <Dialog title={t("Chuẩn bị môi trường")} onClose={() => speech.question?.answer(false)}>
           <p>

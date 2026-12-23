@@ -292,8 +292,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           {!script.trim() && (
             <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
               {t("Thử bài mẫu:")}
-              {Object.entries(samples()).map(([label, sample]) => (
-                <button key={label} type="button" onClick={() => change({ ...sample, oneVoice: false })} className="font-medium underline underline-offset-4">
+              {Object.entries(samples()).map(([label, { work }]) => (
+                <button key={label} type="button" onClick={() => change({ ...work, oneVoice: false })} className="font-medium underline underline-offset-4">
                   {label}
                 </button>
               ))}

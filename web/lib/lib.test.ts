@@ -8,7 +8,7 @@ import { makeBackup, readBackup } from "./backup.ts";
 import { FILES, demoName } from "./demo.ts";
 import { EN } from "./en.ts";
 import { setLang } from "./i18n.ts";
-import { firstScript } from "./samples.ts";
+import { firstScript, samples } from "./samples.ts";
 import { decodeText, srtToText } from "./import.ts";
 import { explain, isUnexpected, reportOf } from "./report.ts";
 import { EMPTY, type Work, castOf, cleanWork, nextEpisode, titleOf } from "./saved.ts";
@@ -281,6 +281,26 @@ test("the first script plays without a download", () => {
     }
   }
   setLang("vi");
+});
+
+test("samples use tags, names and voices that exist", () => {
+  const count = { vi: 0, en: 0 };
+  for (const lang of ["vi", "en"] as const) {
+    setLang(lang);
+    for (const [label, { about, work }] of Object.entries(samples())) {
+      count[lang]++;
+      assert.ok(about, label);
+      const cues = parseScript(work.script);
+      const lines = cues.filter((c) => !c.sound);
+      assert.ok(lines.length > 3, label);
+      assert.deepEqual(lines.filter((c) => /[[\]]/.test(c.text)), [], label); // a tag that was not understood
+      for (const speaker of Object.keys(work.edits ?? {})) assert.ok(lines.some((c) => c.speaker === speaker), speaker);
+      const whole = { ...EMPTY, name: label, ...work };
+      assert.deepEqual(cleanWork(whole), whole, label);
+    }
+  }
+  setLang("vi");
+  assert.equal(count.vi, count.en);
 });
 
 test("loud lines keep their shape", () => {

@@ -49,6 +49,8 @@ export const EN: Record<string, string> = {
   "Bài đang mở": "Open script",
   "Bài mới": "New",
   Thêm: "More",
+  "Bài mẫu": "Samples",
+  "Mở thành bài riêng, bài bạn đang viết vẫn còn nguyên.": "Opens as a new script. The one you are writing stays as it is.",
   "Tập tiếp theo": "Next episode",
   "Bài mới với cùng giọng, nhạc và ảnh": "A new script with the same voices, music and pictures",
   "Đã mở tập mới với cùng giọng, nhạc và ảnh.": "New episode opened with the same voices, music and pictures.",

@@ -15,6 +15,7 @@
 - Sắp xếp lại câu bằng kéo thả hoặc phím mũi tên.
 - Nhạc nền, ảnh nền, ảnh từng vai được lưu cùng bài. **Tập tiếp theo** mở bài mới với cùng giọng, nhạc và ảnh.
 - Khi có lỗi bất ngờ, nút **Báo lỗi qua Telegram** chép sẵn thông tin trình duyệt và lỗi, không kèm kịch bản.
+- **Bài mẫu** có sẵn 7 kịch bản: truyện kể, podcast, học ngoại ngữ, cổ tích, quảng cáo, chuyện ma, thư giãn.
 - Bài mẫu đầu tiên nghe được ngay. Ứng dụng hỏi trước khi tải bộ giọng lần đầu.
 - Bấm vào tên nhân vật trong kịch bản để đổi giọng ngay tại chỗ.
 - Tự thu giọng cho một vai bằng micro, các vai còn lại do máy đọc.
