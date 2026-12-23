@@ -7,13 +7,15 @@ import {
 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SAMPLE_RATE, decodeMusic } from "@/lib/audio";
-import { castDialogue, defaultCast } from "@/lib/casting";
+import { castDialogue } from "@/lib/casting";
 import { saveClip } from "@/lib/clips";
 import { UserError, t, uiLang } from "@/lib/i18n";
+import { type Slot, loadMedia, saveMedia } from "@/lib/media";
+import { explain } from "@/lib/report";
 import { samples } from "@/lib/samples";
-import { REPEATS, type Role, type Work, loadWork, saveWork, titleOf } from "@/lib/saved";
+import { REPEATS, type Role, type Work, castOf, loadWork, saveWork, titleOf } from "@/lib/saved";
 import {
-  type Cue, MIC, NARRATOR, OFF, SOUND, SOUNDS, STYLES, VOICES, applyReadings, chapters, micRequest, parseReadings, parseScript, rowsOf,
+  type Cue, MIC, NARRATOR, OFF, SOUND, SOUNDS, STYLES, applyReadings, chapters, micRequest, parseReadings, parseScript, rowsOf,
 } from "@/lib/script";
 import { type Clips, LETTERS_PER_SECOND, type Music, buildSteps, subtitles } from "@/lib/timeline";
 import { type Progress, isMic, useRecorder } from "@/lib/use-recorder";
@@ -23,6 +25,7 @@ import { ArrangeDialog } from "./arrange-dialog";
 import { ExportDialog, type Take, saveMp3 } from "./export-dialog";
 import { Player, type PlayerHandle } from "./player";
 import { RecordDialog } from "./record-dialog";
+import { Report } from "./report";
 import { Rich } from "./rich";
 import { VoicePicker } from "./voice-picker";
 
@@ -49,6 +52,22 @@ const SOUND_ICONS: Record<keyof typeof SOUNDS, LucideIcon> = {
   applause: PartyPopper,
 };
 
+type Media = { music: Music | null; image: ImageBitmap | null; faces: Record<string, ImageBitmap> };
+/** Opens a file and returns how it changes what is shown. Fails if it is not a sound or a picture. */
+async function placeFile(slot: Slot, file: File | null): Promise<(media: Media) => Media> {
+  if (slot === "music") {
+    const music = file && { name: file.name, audio: await decodeMusic(file) };
+    return (media) => ({ ...media, music });
+  }
+  const image = file && (await createImageBitmap(file));
+  if (slot === "image") return (media) => ({ ...media, image });
+  const speaker = slot.slice("face/".length);
+  return (media) => {
+    const others = Object.entries(media.faces).filter(([name]) => name !== speaker);
+    return { ...media, faces: Object.fromEntries(image ? [...others, [speaker, image]] : others) };
+  };
+}
+
 const silences = new Map<number, Float32Array<ArrayBuffer>>();
 /** Time to say a line that the user has not recorded yet. */
 function silenceFor(text: string) {
@@ -61,12 +80,11 @@ function silenceFor(text: string) {
 export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>; onTitle(title: string): void }) {
   const { id, speech, onTitle } = props;
   const [work, setWork] = useState(() => loadWork(id));
-  const { name, script, oneVoice, edits, readings, gap, study } = work;
+  const { name, script, oneVoice, edits, readings, gap, study, volume, videoStyle } = work;
   const change = (part: Partial<Work>) => setWork((w) => ({ ...w, ...part }));
-  const [music, setMusic] = useState<Music | null>(null);
-  const [volume, setVolume] = useState(0.3);
+  const [{ music, image, faces }, setMedia] = useState<Media>({ music: null, image: null, faces: {} });
+  const look: Look = { style: videoStyle, image, faces };
   const [castNote, setCastNote] = useState<{ text: string; before?: string } | null>(null);
-  const [look, setLook] = useState<Look>({ style: "card", image: null, faces: {} });
   const [isArranging, setIsArranging] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [recordingFor, setRecordingFor] = useState<string | null>(null);
@@ -77,15 +95,21 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   useEffect(() => {
     setIsSaved(saveWork(id, work)); // eslint-disable-line react-hooks/set-state-in-effect -- the answer comes from storage
   }, [id, work]);
+  useEffect(() => {
+    let isGone = false;
+    void loadMedia(id).then((saved) =>
+      saved.forEach(({ slot, file }) =>
+        placeFile(slot, file).then((place) => isGone || setMedia(place), (e) => console.warn("Could not open a saved file", e)),
+      ),
+    );
+    return () => {
+      isGone = true;
+    };
+  }, [id]);
   useEffect(() => onTitle(title)); // cheap: the parent ignores a title it already has
 
   const cues = useMemo(() => parseScript(script, oneVoice), [script, oneVoice]);
-  const cast = useMemo(() => {
-    const defaults = defaultCast(cues.filter((c) => !c.sound), VOICES);
-    return Object.fromEntries(
-      Object.entries(defaults).map(([speaker, voice]) => [speaker, { voice, speed: 1, ...edits[speaker] }]),
-    ) as Record<string, Role>;
-  }, [cues, edits]);
+  const cast = useMemo(() => castOf(cues, edits), [cues, edits]);
   const requests = useMemo(() => {
     const map = parseReadings(readings);
     return cues.map((cue) => {
@@ -124,13 +148,18 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
     change({ script: next });
   }
 
-  async function pickMusic(file: File | undefined) {
-    if (!file) return;
+  async function keepFile(slot: Slot, file: File | null) {
+    setMedia(await placeFile(slot, file));
+    if (file) void navigator.storage?.persist?.(); // ask the browser not to clear these on its own
+    if (!(await saveMedia(id, slot, file))) throw new UserError(t("Trình duyệt không lưu được tệp này, nên lần sau bạn phải chọn lại."));
+  }
+  async function pickMusic(file: File | null | undefined) {
+    if (file === undefined) return;
     setError("");
     try {
-      setMusic({ name: file.name, audio: await decodeMusic(file) });
-    } catch {
-      setError(t("Không mở được tệp nhạc này. Hãy thử tệp MP3 hoặc WAV khác."));
+      await keepFile("music", file);
+    } catch (e) {
+      setError(e instanceof UserError ? e.message : t("Không mở được tệp nhạc này. Hãy thử tệp MP3 hoặc WAV khác."));
     }
   }
 
@@ -171,7 +200,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
       const take = await getTake();
       if (take) await saveMp3(take);
     } catch (e) {
-      setError(e instanceof UserError ? e.message : t("Không xuất được tệp. Hãy thử lại hoặc chọn định dạng khác."));
+      setError(e instanceof UserError ? e.message : explain(t("Không xuất được tệp. Hãy thử lại hoặc chọn định dạng khác."), e));
     } finally {
       setIsSaving(false);
     }
@@ -218,7 +247,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   }, [cues]);
 
   return (
-    <main className="mx-auto max-w-6xl px-4 pb-48 sm:px-6">
+    <main className="mx-auto max-w-6xl px-4 sm:px-6">
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem] lg:grid-rows-[auto_1fr]">
         <section aria-label={t("Kịch bản")} className="rounded-md bg-paper py-5 pr-5 pl-10 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10 sm:pl-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -423,10 +452,10 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 <>
                   <label className="mt-3 flex items-center gap-3">
                     {t("Âm lượng")}
-                    <input type="range" min={0.05} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} className="min-w-0 flex-1 accent-ink" />
+                    <input type="range" min={0.05} max={1} step={0.05} value={volume} onChange={(e) => change({ volume: Number(e.target.value) })} className="min-w-0 flex-1 accent-ink" />
                     <span className="w-10 text-right tabular-nums">{Math.round(volume * 100)}%</span>
                   </label>
-                  <button type="button" onClick={() => setMusic(null)} className="mt-2 font-medium underline underline-offset-4">
+                  <button type="button" onClick={() => pickMusic(null)} className="mt-2 font-medium underline underline-offset-4">
                     {t("Bỏ nhạc {name}", { name: music.name })}
                   </button>
                 </>
@@ -455,6 +484,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           {(error || !isSaved) && (
             <p role="alert" className="text-sm text-[#ff9fc6]">
               {error || t("Trình duyệt không còn chỗ lưu, nên bài này sẽ mất khi đóng trang. Hãy xóa bớt bài cũ.")}
+              <Report error={error} />
             </p>
           )}
           {progress && <Status download={speech.download} progress={progress} onStop={stop} />}
@@ -503,7 +533,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           roles={speakers.map((speaker) => ({ speaker, name: nameOf(speaker), color: markerOf(speaker) }))}
           chapterCount={chapterCount}
           scene={{ title, look, subs: subtitles(cues, steps), speakerOf: (cue) => ({ name: nameOf(cues[cue].speaker), color: markerOf(cues[cue].speaker), face: look.faces[cues[cue].speaker] }) }}
-          onLook={(change) => setLook((l) => ({ ...l, ...change }))}
+          onStyle={(videoStyle) => change({ videoStyle })}
+          onFile={keepFile}
           getTake={getTake}
           onClose={() => setIsExporting(false)}
         />

@@ -4,6 +4,7 @@ import { Be_Vietnam_Pro, Bricolage_Grotesque } from "next/font/google";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { UiLang } from "@/lib/i18n";
+import { TELEGRAM } from "@/lib/report";
 import { Offline } from "./offline";
 import { StudioLoader } from "./studio-loader";
 import { ThemeToggle } from "./theme-toggle";
@@ -12,7 +13,9 @@ import "./globals.css";
 const body = Be_Vietnam_Pro({ variable: "--font-body", subsets: ["latin", "vietnamese"], weight: ["400", "500", "600"] });
 const display = Bricolage_Grotesque({ variable: "--font-display", subsets: ["latin", "vietnamese"] });
 
-const TELEGRAM = "https://t.me/LOLISUKI18";
+const host = process.env.VERCEL_PROJECT_PRODUCTION_URL; // set by Vercel, and follows a custom domain
+export const SITE = new URL(host ? `https://${host}` : "http://localhost:3000");
+export const LANGUAGES = { vi: "/", en: "/en", "x-default": "/en" };
 
 // Static pages cannot use t(): both languages are built by the same process.
 const COPY = {
@@ -24,6 +27,19 @@ const COPY = {
     contact: "Liên hệ qua Telegram",
     headline: ["Kịch bản của bạn,", "đọc thành tiếng"],
     other: { lang: "en", label: "English", href: "/en" },
+    about: {
+      title: "Chuyển văn bản thành giọng nói, có phân vai",
+      text: "ScriptAloud đọc kịch bản, truyện, podcast và bài học bằng nhiều giọng khác nhau. Dán đoạn hội thoại, bấm Tự phân vai, chọn giọng cho từng nhân vật, rồi tải MP3 hoặc video có phụ đề. Bạn có thể thêm nhạc nền, tiếng mưa, tiếng gõ cửa, hoặc tự thu giọng mình cho một vai.",
+      questions: "Câu hỏi thường gặp",
+      faq: [
+        ["Có mất phí hay phải đăng ký không?", "Không. ScriptAloud miễn phí, không cần tài khoản và có mã nguồn mở."],
+        ["Kịch bản của mình có bị gửi đi đâu không?", "Không. Giọng được tạo ngay trên máy bạn. Kịch bản, bản thu, nhạc và ảnh nằm trong trình duyệt, chỉ rời máy khi bạn tự tải về hoặc chia sẻ."],
+        ["Có những giọng nào?", "21 giọng: 6 giọng Việt (miền Bắc và miền Nam), 6 giọng Anh, cùng giọng Tây Ban Nha, Pháp, Ý, Bồ Đào Nha và Hindi. Một bài có thể dùng nhiều ngôn ngữ."],
+        ["Vì sao lần đầu phải chờ?", "Trình duyệt cần tải bộ giọng về máy: 325 MB cho tiếng Việt, 92 MB cho tiếng Anh. Những lần sau dùng lại bản đã lưu, kể cả khi mất mạng."],
+        ["Dùng âm thanh để làm video kiếm tiền được không?", "Được. Hai bộ giọng Bambu Breeze và Kokoro theo giấy phép Apache-2.0, cho phép dùng thương mại. Nhạc và ảnh bạn tự thêm vào thì theo giấy phép riêng của chúng."],
+        ["Nên dùng máy và trình duyệt nào?", "Tốt nhất là máy tính với Chrome hoặc Edge bản mới, vì tạo giọng nhanh hơn và xuất được video. Máy ít bộ nhớ có thể không chạy nổi giọng tiếng Việt."],
+      ],
+    },
   },
   en: {
     title: "ScriptAloud: turn scripts into voices",
@@ -33,16 +49,30 @@ const COPY = {
     contact: "Contact on Telegram",
     headline: ["Your script,", "read out loud"],
     other: { lang: "vi", label: "Tiếng Việt", href: "/" },
+    about: {
+      title: "Text to speech with a full cast",
+      text: "ScriptAloud reads scripts, stories, podcasts and lessons with a different voice for every role. Paste a conversation, press Find roles, choose the voices, then save an MP3 or a video with captions. You can add music, rain or a knock on the door, or record a role yourself.",
+      questions: "Questions and answers",
+      faq: [
+        ["Is it free? Do I need an account?", "It is free and open source, and there is no account."],
+        ["Is my script sent anywhere?", "No. The voices are made on your own device. Your script, recordings, music and pictures stay in your browser, and only leave it when you save or share them yourself."],
+        ["Which voices are there?", "21 voices: 6 English (American and British), 6 Vietnamese, and Spanish, French, Italian, Portuguese and Hindi. One script can mix languages."],
+        ["Why do I have to wait the first time?", "Your browser downloads the voices: 92 MB for English, 325 MB for Vietnamese. After that it uses the saved copy, even offline."],
+        ["Can I use the audio in videos that earn money?", "Yes. Both voice models, Kokoro and Bambu Breeze, have the Apache-2.0 licence, which allows commercial use. Music and pictures that you add have their own licences."],
+        ["Which device and browser work best?", "A computer with a recent Chrome or Edge: voices are made faster and videos can be exported. Devices with little memory may not manage the Vietnamese voices."],
+      ],
+    },
   },
 };
 
 export const metadataFor = (lang: UiLang): Metadata => ({
+  metadataBase: SITE,
   title: COPY[lang].title,
   description: COPY[lang].description,
   openGraph: { siteName: "ScriptAloud", type: "website", locale: { vi: "vi_VN", en: "en_US" }[lang], title: COPY[lang].title, description: COPY[lang].description },
   twitter: { card: "summary_large_image" },
   manifest: `/${lang}.webmanifest`,
-  alternates: { languages: { vi: "/", en: "/en" } },
+  alternates: { canonical: LANGUAGES[lang], languages: LANGUAGES },
 });
 
 export const viewport: Viewport = {
@@ -80,7 +110,7 @@ function Logo() {
 }
 
 export function Home({ lang }: { lang: UiLang }) {
-  const { promise, theme, contact, headline, other } = COPY[lang];
+  const { promise, theme, contact, headline, other, about } = COPY[lang];
   return (
     <>
       <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 pt-6 sm:px-6">
@@ -105,6 +135,20 @@ export function Home({ lang }: { lang: UiLang }) {
         {headline[0]} <span className="stroke headline-stroke">{headline[1]}</span>
       </h1>
       <StudioLoader />
+      {/* The player bar covers the bottom of the page. */}
+      <section className="mx-auto max-w-6xl px-4 pt-14 pb-56 sm:px-6">
+        <h2 className="font-display text-2xl font-bold tracking-tight">{about.title}</h2>
+        <p className="mt-3 max-w-[65ch]">{about.text}</p>
+        <h2 className="mt-10 font-display text-2xl font-bold tracking-tight">{about.questions}</h2>
+        <dl className="mt-4 grid gap-x-10 gap-y-6 sm:grid-cols-2">
+          {about.faq.map(([question, answer]) => (
+            <div key={question}>
+              <dt className="font-semibold">{question}</dt>
+              <dd className="mt-1 text-faded">{answer}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
     </>
   );
 }
