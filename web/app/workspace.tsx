@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, FolderOpen, Link, Plus, Trash2 } from "lucide-react";
+import { Archive, Download, FolderOpen, Link, Plus, Trash2 } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
@@ -11,6 +11,8 @@ import { firstScript } from "@/lib/samples";
 import { EMPTY, type Work, deleteWork, loadShelf, loadWork, newId, rememberOpen, saveWork, titleOf } from "@/lib/saved";
 import { fromHash, isShared, toHash } from "@/lib/share";
 import { useSpeech } from "@/lib/use-speech";
+import { Dialog } from "./dialog";
+import { Rich } from "./rich";
 import { Studio } from "./studio";
 
 const LONG_LINK = 4000; // chat apps start to cut links around here
@@ -190,6 +192,17 @@ export function Workspace() {
         speech={speech}
         onTitle={(title) => setShelf((s) => (s.titles[s.open] === title ? s : { ...s, titles: { ...s.titles, [s.open]: title } }))}
       />
+      {speech.question && (
+        <Dialog title={t("Chuẩn bị môi trường")} onClose={() => speech.question?.answer(false)}>
+          <p>
+            <Rich>{t("Lần đầu cần tải **{n} MB** để tạo giọng ngay trên máy bạn. Nên dùng Wi-Fi. Những lần sau không phải tải lại.", { n: speech.question.megabytes })}</Rich>
+          </p>
+          <button type="button" onClick={() => speech.question?.answer(true)} className="mt-5 inline-flex items-center gap-2 rounded-md bg-[#ffe14d] px-5 py-2.5 font-semibold text-[#16212c] hover:bg-[#ffeb85]">
+            <Download />
+            {t("Tiếp tục")}
+          </button>
+        </Dialog>
+      )}
     </>
   );
 }
