@@ -1,6 +1,6 @@
 import { defaultCast } from "./casting.ts";
 import { t } from "./i18n.ts";
-import { type Cue, MIC, VOICES, parseScript } from "./script.ts";
+import { type Cue, MIC, NARRATOR, VOICES, nameIn, parseScript } from "./script.ts";
 import type { Study } from "./timeline.ts";
 import type { Look } from "./video.ts";
 
@@ -80,6 +80,20 @@ export const nextEpisode = (work: Work): Work => ({
   script: "",
   edits: { ...work.edits, ...castOf(parseScript(work.script, work.oneVoice), work.edits) },
 });
+
+/** Gives a role another name on all its lines. Everyone keeps their voice, also those whose voice was picked by name.
+ *  Null if the name is taken, or would not be read as a name. */
+export function renameRole(work: Work, from: string, to: string): Work | null {
+  const script = work.script
+    .split("\n")
+    .map((row) => (nameIn(row) === from ? row.replace(from, () => to) : row))
+    .join("\n");
+  const [before, after] = [work.script, script].map((s) => parseScript(s));
+  const isSame = before.length === after.length && before.every((c, i) => after[i].text === c.text && after[i].speaker === (c.speaker === from ? to : c.speaker));
+  if (!isSame || to === NARRATOR || before.some((c) => c.speaker === to)) return null;
+  const { [from]: role, ...others } = { ...work.edits, ...castOf(before, work.edits) };
+  return { ...work, script, edits: { ...others, [to]: role } };
+}
 
 export function loadWork(id: string): Work {
   try {

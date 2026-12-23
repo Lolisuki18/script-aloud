@@ -38,6 +38,17 @@ async function write(change: (store: IDBObjectStore) => void): Promise<boolean> 
 export const saveMedia = (id: string, slot: Slot, file: File | null) =>
   write((store) => (file ? store.put(file, `${id}/${slot}`) : store.delete(`${id}/${slot}`)));
 
+/** In one step, so nothing is lost if the browser refuses. */
+export const moveMedia = (id: string, from: Slot, to: Slot) =>
+  write((store) => {
+    const found = store.get(`${id}/${from}`);
+    found.onsuccess = () => {
+      if (!found.result) return;
+      store.put(found.result, `${id}/${to}`);
+      store.delete(`${id}/${from}`);
+    };
+  });
+
 export const deleteMedia = (id: string) => write((store) => store.delete(allOf(id)));
 
 export async function loadMedia(id: string): Promise<Media[]> {

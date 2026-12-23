@@ -213,6 +213,29 @@ export function parseScript(script: string, oneVoice = false): Cue[] {
   return cues;
 }
 
+/** The role at the start of a row, also when nothing is said yet. */
+export const nameIn = (row: string) => (isChapter(row) ? undefined : row.match(/^\s*([\p{L}\p{N}][\p{L}\p{M}\p{N} ]{0,29}?)\s*:(?:\s|$)/u)?.[1]);
+
+/** Where a new line for `speaker` goes, and its text: after the row with the cursor, or in that row while it has no words yet. */
+export function newLine(script: string, caret: number, speaker: string): { from: number; to: number; text: string } {
+  const from = script.slice(0, caret).lastIndexOf("\n") + 1;
+  const end = script.indexOf("\n", caret);
+  const to = end < 0 ? script.length : end;
+  const isEmpty = /^\s*(?:[\p{L}\p{M}\p{N} ]{1,30}:\s*)?$/u.test(script.slice(from, to));
+  return isEmpty ? { from, to, text: `${speaker}: ` } : { from: to, to, text: `\n${speaker}: ` };
+}
+
+/** Cuts text at the tags that the app understands. */
+export function splitTags(text: string): { text: string; isTag: boolean }[] {
+  const parts: { text: string; isTag: boolean }[] = [];
+  let at = 0;
+  for (const tag of text.matchAll(TAG)) {
+    parts.push({ text: text.slice(at, tag.index), isTag: false }, { text: tag[0], isTag: true });
+    at = tag.index + tag[0].length;
+  }
+  return [...parts, { text: text.slice(at), isTag: false }].filter((p) => p.text);
+}
+
 /** The rows of a script that hold something. */
 export const rowsOf = (script: string) => script.split("\n").filter((row) => row.trim());
 /** Puts rows back in another order. Empty rows stay where they were. */

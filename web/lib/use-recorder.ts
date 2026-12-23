@@ -113,5 +113,17 @@ export function useRecorder({ say, allow }: Pick<ReturnType<typeof useSpeech>, "
     return (running.current ??= run());
   }
 
-  return { clips, busyKey, progress, error, setError, record, add, stop: () => void (stopped.current = true) };
+  /** One line, for trying a voice. Null if the user would rather not download it. */
+  async function make(request: SpeechRequest): Promise<Float32Array<ArrayBuffer> | null> {
+    const key = JSON.stringify(request);
+    const saved = ready.current[key] ?? (await find(key));
+    if (saved) return saved;
+    if (!(await allow([request]))) return null;
+    const audio = await say(request);
+    void saveClip(key, audio);
+    add({ [key]: audio }); // so the line is ready if this voice is chosen
+    return audio;
+  }
+
+  return { clips, busyKey, progress, error, setError, record, make, add, stop: () => void (stopped.current = true) };
 }

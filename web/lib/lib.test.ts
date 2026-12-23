@@ -3,7 +3,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 import { SAMPLE_RATE, addMusic, amplify, arrange, tidyVoice } from "./audio.ts";
 import { castDialogue, defaultCast, detectLang, guessGender } from "./casting.ts";
-import { LANGS, NARRATOR, SOUNDS, VOICES, applyReadings, chapters, micKey, parseReadings, parseScript, rowsOf, splitSentences, withRows } from "./script.ts";
+import { LANGS, NARRATOR, SOUNDS, VOICES, applyReadings, chapters, micKey, parseReadings, newLine, parseScript, rowsOf, splitSentences, splitTags, withRows } from "./script.ts";
 import { makeBackup, readBackup } from "./backup.ts";
 import { FILES, demoName } from "./demo.ts";
 import { EN } from "./en.ts";
@@ -11,7 +11,7 @@ import { setLang } from "./i18n.ts";
 import { firstScript, samples } from "./samples.ts";
 import { decodeText, srtToText } from "./import.ts";
 import { explain, isUnexpected, reportOf } from "./report.ts";
-import { EMPTY, type Work, castOf, cleanWork, nextEpisode, titleOf } from "./saved.ts";
+import { EMPTY, type Work, castOf, cleanWork, nextEpisode, renameRole, titleOf } from "./saved.ts";
 import { fromHash, toHash } from "./share.ts";
 import { loopOf, makeSound } from "./sounds.ts";
 import { type Study, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
@@ -361,6 +361,37 @@ test("the next episode keeps every voice, whoever speaks first", () => {
   assert.deepEqual([next.name, next.script, next.volume], ["", "", 0.5]);
   assert.deepEqual(castOf(parseScript("Mai: Ai đó?\nLan: Em đây."), next.edits), before);
   assert.notEqual(before.Lan.voice, before.Mai.voice);
+});
+
+test("renames a role on its own lines, and nobody changes voice", () => {
+  const script = "Lan: Chào anh.\nNam: Lan: đó à?\n  Lan : [to] Vâng.\nHoa: Lan ơi!\nLan:\nLan đi về.";
+  const work = { ...EMPTY, script, edits: { Lan: { speed: 1.2 } } };
+  const before = castOf(parseScript(script), work.edits);
+  const next = renameRole(work, "Lan", "Bé Tí")!;
+  assert.equal(next.script, "Bé Tí: Chào anh.\nNam: Lan: đó à?\n  Bé Tí : [to] Vâng.\nHoa: Lan ơi!\nBé Tí:\nLan đi về.");
+  const { Lan, ...others } = before;
+  assert.deepEqual(castOf(parseScript(next.script), next.edits), { ...others, "Bé Tí": Lan });
+  assert.equal(renameRole(next, "Bé Tí", "Lan")!.script, script);
+  for (const bad of ["Nam", "Người kể", "a:b", "[to]", "Tập 1", "-"]) assert.equal(renameRole(work, "Lan", bad), null, bad);
+});
+
+test("a new line goes after the row with the cursor, or fills an empty row", () => {
+  const add = (script: string, caret: number) => {
+    const { from, to, text } = newLine(script, caret, "Nam");
+    return script.slice(0, from) + text + script.slice(to);
+  };
+  assert.equal(add("Lan: Chào.\nHết.", 3), "Lan: Chào.\nNam: \nHết.");
+  assert.equal(add("Lan: Chào.", 10), "Lan: Chào.\nNam: ");
+  assert.equal(add("Lan: Chào.\nLan: ", 16), "Lan: Chào.\nNam: ");
+  assert.equal(add("Lan: Chào.\n\nHết.", 11), "Lan: Chào.\nNam: \nHết.");
+  assert.equal(add("\nHết.", 0), "Nam: \nHết.");
+  assert.equal(add("", 0), "Nam: ");
+});
+
+test("only tags that work stand out", () => {
+  const text = "Lan: [to] Ôi [tiếng: mưa] [tiếng: mèo] [nghỉ 1s]";
+  assert.deepEqual(splitTags(text).filter((p) => p.isTag).map((p) => p.text), ["[to]", "[tiếng: mưa]", "[nghỉ 1s]"]);
+  assert.equal(splitTags(text).map((p) => p.text).join(""), text);
 });
 
 test("reports say what failed, never what the script says", () => {
