@@ -39,6 +39,8 @@ const COPY = {
 export const metadataFor = (lang: UiLang): Metadata => ({
   title: COPY[lang].title,
   description: COPY[lang].description,
+  openGraph: { siteName: "ScriptAloud", type: "website", locale: { vi: "vi_VN", en: "en_US" }[lang], title: COPY[lang].title, description: COPY[lang].description },
+  twitter: { card: "summary_large_image" },
   manifest: `/${lang}.webmanifest`,
   alternates: { languages: { vi: "/", en: "/en" } },
 });

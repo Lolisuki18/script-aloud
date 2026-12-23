@@ -8,7 +8,7 @@ import { type Clips, type Music, type Step, cutSteps, render, subtitles, toSrt }
 import { type Look, type Scene, makeVideo } from "@/lib/video";
 import { zip } from "@/lib/zip";
 import { Dialog } from "./dialog";
-import { VideoLook } from "./video-look";
+import { VideoLook, type VideoRole } from "./video-look";
 
 /** Everything an export needs, taken once every line is recorded. */
 export type Take = {
@@ -40,9 +40,12 @@ const saveSrt = (take: Take) =>
 async function saveRoles(take: Take) {
   const files = [];
   // Sound effects go to a file of their own, not to the role on whose line they are.
-  const trackOf = (cue: Cue) => (cue.sound ? t("Hiệu ứng âm thanh") : take.nameOf(cue.speaker));
-  for (const name of new Set(take.cues.map(trackOf))) {
-    const audio = render(take.steps, take.clips, null, 0, (cue) => trackOf(take.cues[cue]) === name);
+  const effects = t("Hiệu ứng âm thanh");
+  const trackOf = (cue: Cue) => (cue.sound ? effects : take.nameOf(cue.speaker));
+  const tracks = new Set(take.cues.map(trackOf));
+  if (take.cues.some((c) => c.ambience)) tracks.add(effects);
+  for (const name of tracks) {
+    const audio = render(take.steps, take.clips, null, 0, (cue) => trackOf(take.cues[cue]) === name, name === effects);
     files.push({ name: `${fileName(name)}.mp3`, data: await encodeMp3(audio) });
   }
   download(await zip(files), `${fileName(take.title)} - ${t("từng vai")}.zip`);
@@ -59,7 +62,7 @@ async function saveChapters(take: Take) {
 }
 
 export function ExportDialog(props: {
-  roles: number;
+  roles: VideoRole[];
   chapterCount: number;
   /** For the preview, so it works before anything is recorded. */
   scene: Scene;
@@ -97,7 +100,10 @@ export function ExportDialog(props: {
       const blob = await makeVideo({
         audio: mixOf(take),
         subs: subtitles(take.cues, take.steps),
-        speakerOf: (cue) => ({ name: take.nameOf(take.cues[cue].speaker), color: take.colorOf(take.cues[cue].speaker) }),
+        speakerOf: (cue) => {
+          const { speaker } = take.cues[cue];
+          return { name: take.nameOf(speaker), color: take.colorOf(speaker), face: take.look.faces[speaker] };
+        },
         title: take.title,
         look: take.look,
         width,
@@ -124,7 +130,7 @@ export function ExportDialog(props: {
           </button>
         </div>
       )}
-      <VideoLook look={scene.look} scene={scene} onChange={onLook} />
+      <VideoLook look={scene.look} scene={scene} roles={roles} onChange={onLook} />
       <ul>
         <Row Icon={Smartphone} what={t("Video dọc")} note={t("MP4 1080 × 1920, chữ chạy theo tiếng. Cho TikTok, Reels, Shorts.")} busy={busy?.what} onClick={(what) => video(what, 1080, 1920)} />
         <Row Icon={Monitor} what={t("Video ngang")} note={t("MP4 1920 × 1080. Cho YouTube.")} busy={busy?.what} onClick={(what) => video(what, 1920, 1080)} />
@@ -133,9 +139,9 @@ export function ExportDialog(props: {
         <Row
           Icon={Users}
           what={t("Từng vai")}
-          note={roles > 1 ? t("Mỗi vai một tệp MP3, dài bằng nhau để đặt chồng lên nhau khi dựng. Không kèm nhạc.") : t("Cần có ít nhất hai vai.")}
+          note={roles.length > 1 ? t("Mỗi vai một tệp MP3, dài bằng nhau để đặt chồng lên nhau khi dựng. Không kèm nhạc.") : t("Cần có ít nhất hai vai.")}
           busy={busy?.what}
-          disabled={roles < 2}
+          disabled={roles.length < 2}
           onClick={(what) => run(what, saveRoles)}
         />
         <Row

@@ -1,9 +1,9 @@
 "use client";
 
 import {
-  AudioLines, Bell, BellRing, BookA, Clock, CloudLightning, CloudRain, DoorClosed, Download, FileOutput, Footprints, Gauge, GraduationCap,
+  ArrowUpDown, AudioLines, Bell, BellRing, BookA, Clock, CloudLightning, CloudRain, DoorClosed, Download, FileOutput, Footprints, Gauge, GraduationCap,
   HeartPulse, type LucideIcon, Mic, Music as MusicNote, PartyPopper, Pause, Phone, Play, Plus, Rabbit, RotateCcw, Sparkles, Timer, Turtle,
-  Undo2, User, Users, Volume1, Volume2, WandSparkles, Waves, Wind,
+  Undo2, User, Users, Volume1, Volume2, VolumeX, WandSparkles, Waves, Wind,
 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SAMPLE_RATE, decodeMusic } from "@/lib/audio";
@@ -13,12 +13,13 @@ import { UserError, t, uiLang } from "@/lib/i18n";
 import { samples } from "@/lib/samples";
 import { REPEATS, type Role, type Work, loadWork, saveWork, titleOf } from "@/lib/saved";
 import {
-  type Cue, MIC, NARRATOR, SOUND, SOUNDS, STYLES, VOICES, applyReadings, chapters, micRequest, parseReadings, parseScript,
+  type Cue, MIC, NARRATOR, OFF, SOUND, SOUNDS, STYLES, VOICES, applyReadings, chapters, micRequest, parseReadings, parseScript, rowsOf,
 } from "@/lib/script";
 import { type Clips, LETTERS_PER_SECOND, type Music, buildSteps, subtitles } from "@/lib/timeline";
 import { type Progress, isMic, useRecorder } from "@/lib/use-recorder";
 import type { useSpeech } from "@/lib/use-speech";
 import type { Look } from "@/lib/video";
+import { ArrangeDialog } from "./arrange-dialog";
 import { ExportDialog, type Take, saveMp3 } from "./export-dialog";
 import { Player, type PlayerHandle } from "./player";
 import { RecordDialog } from "./record-dialog";
@@ -65,7 +66,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   const [music, setMusic] = useState<Music | null>(null);
   const [volume, setVolume] = useState(0.3);
   const [castNote, setCastNote] = useState<{ text: string; before?: string } | null>(null);
-  const [look, setLook] = useState<Look>({ style: "card", image: null });
+  const [look, setLook] = useState<Look>({ style: "card", image: null, faces: {} });
+  const [isArranging, setIsArranging] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
   const [recordingFor, setRecordingFor] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -95,7 +97,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
     });
   }, [cues, cast, readings, study.slow]);
   const keys = useMemo(() => requests.map((r) => JSON.stringify(r)), [requests]);
-  const { clips, busyKey, progress, error, setError, record, add, stop } = useRecorder(speech.say, keys, requests);
+  const { clips, busyKey, progress, error, setError, record, add, stop } = useRecorder(speech, keys, requests);
   // While listening, a line you still have to record is silent, so you can say it out loud.
   const heard = useMemo(() => {
     const mine: Clips = {};
@@ -259,10 +261,16 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               ))}
             </p>
           )}
-          <div className={`my-4 flex-wrap items-center gap-x-4 gap-y-2 text-sm ${oneVoice ? "hidden" : "flex"}`}>
-            <button type="button" onClick={castScript} className="inline-flex items-center gap-2 rounded-md border border-ink px-4 py-2 font-semibold hover:bg-desk">
-              <WandSparkles />
-              {t("Tự phân vai")}
+          <div className="my-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            {!oneVoice && (
+              <button type="button" onClick={castScript} className={sheetButton}>
+                <WandSparkles />
+                {t("Tự phân vai")}
+              </button>
+            )}
+            <button type="button" aria-haspopup="dialog" disabled={rowsOf(script).length < 2} onClick={() => setIsArranging(true)} className={sheetButton}>
+              <ArrowUpDown />
+              {t("Sắp xếp câu")}
             </button>
             <p role="status">{castNote?.text}</p>
             {castNote?.before !== undefined && (
@@ -283,6 +291,14 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
             <Option Icon={Sparkles} title={t("Chèn vào kịch bản")}>
               <p className="text-faded">{t("Đặt con trỏ vào chỗ cần chèn rồi bấm.")}</p>
               <Tags title={t("Cách đọc, tới hết dòng")} tags={[...STYLES.map((s, i) => [`[${s[uiLang()]}]`, STYLE_ICONS[i]] as const), [`[${t("nghỉ")} 1s]`, Pause]]} onPick={insert} />
+              <Tags
+                title={t("Âm thanh nền, tới khi tắt")}
+                tags={[
+                  ...(["rain", "wind", "waves", "clock", "heart"] as const).map((id) => [`[${t("nền")}: ${SOUNDS[id][uiLang()]}]`, SOUND_ICONS[id]] as const),
+                  [`[${t("nền")}: ${OFF[uiLang()]}]`, VolumeX],
+                ]}
+                onPick={insert}
+              />
               <Tags title={t("Hiệu ứng âm thanh")} tags={Object.entries(SOUND_ICONS).map(([id, Icon]) => [`[${t("tiếng")}: ${SOUNDS[id as keyof typeof SOUNDS][uiLang()]}]`, Icon])} onPick={insert} />
             </Option>
           </div>
@@ -465,11 +481,22 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           )}
         </div>
       </div>
+      {isArranging && (
+        <ArrangeDialog
+          script={script}
+          onClose={(next) => {
+            setIsArranging(false);
+            if (next === script) return;
+            setCastNote({ text: t("Đã đổi thứ tự câu."), before: script });
+            change({ script: next });
+          }}
+        />
+      )}
       {isExporting && (
         <ExportDialog
-          roles={speakers.length}
+          roles={speakers.map((speaker) => ({ speaker, name: nameOf(speaker), color: markerOf(speaker) }))}
           chapterCount={chapterCount}
-          scene={{ title, look, subs: subtitles(cues, steps), speakerOf: (cue) => ({ name: nameOf(cues[cue].speaker), color: markerOf(cues[cue].speaker) }) }}
+          scene={{ title, look, subs: subtitles(cues, steps), speakerOf: (cue) => ({ name: nameOf(cues[cue].speaker), color: markerOf(cues[cue].speaker), face: look.faces[cues[cue].speaker] }) }}
           onLook={(change) => setLook((l) => ({ ...l, ...change }))}
           getTake={getTake}
           onClose={() => setIsExporting(false)}
@@ -482,6 +509,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   );
 }
 
+const sheetButton = "inline-flex items-center gap-2 rounded-md border border-ink px-4 py-2 font-semibold hover:bg-desk disabled:opacity-40";
 const saveButton = "inline-flex items-center gap-2 rounded-md border border-white/50 px-4 py-2.5 text-sm font-semibold hover:bg-white/10 disabled:opacity-50";
 
 function Option({ Icon, title, isCard, children }: { Icon: LucideIcon; title: string; isCard?: boolean; children: ReactNode }) {

@@ -11,13 +11,16 @@
 - **Một giọng**: dán đoạn văn bất kỳ, một giọng đọc hết.
 - Chỉnh từng câu bằng `[chậm]`, `[nhanh]`, `[to]`, `[nhỏ]`, `[nghỉ 2s]`. Hiệu lực tới hết dòng hoặc tới `[thường]`.
 - 12 hiệu ứng âm thanh, ví dụ `[tiếng: mưa]`. Âm thanh do ứng dụng tự tạo, không dùng bản thu của ai.
+- Âm thanh nền dưới lời đọc bằng `[nền: mưa]`, tới khi gặp `[nền: tắt]`.
+- Sắp xếp lại câu bằng kéo thả hoặc phím mũi tên.
+- Bài mẫu đầu tiên nghe được ngay. Ứng dụng hỏi trước khi tải bộ giọng lần đầu.
 - Tự thu giọng cho một vai bằng micro, các vai còn lại do máy đọc.
 - Cách đọc riêng cho tên và từ viết tắt, nhạc nền tự nhỏ khi có người nói.
 - Nghe ngay khi đang tạo, bấm vào câu bất kỳ để nghe từ đó.
 - Mở tệp `.txt`, `.docx`, `.srt`. Lưu nhiều bài và cả giọng đã tạo trong trình duyệt.
 - Sao lưu tất cả bài và bản tự thu thành một tệp `.zip`, chia sẻ bài bằng link (nội dung nằm trong link, không qua server).
 - Học ngoại ngữ: lặp câu, chừa thời gian nói theo, đọc chậm, viết `câu gốc // bản dịch` để hiện song ngữ.
-- Xuất MP3, WAV, phụ đề SRT, video MP4 dọc hoặc ngang (ba kiểu chữ, ảnh nền riêng), riêng từng vai, riêng từng chương.
+- Xuất MP3, WAV, phụ đề SRT, video MP4 dọc hoặc ngang (ba kiểu chữ, ảnh nền, ảnh từng vai), riêng từng vai, riêng từng chương.
 - Giao diện tiếng Việt (`/`) và tiếng Anh (`/en`).
 - Nền sáng/tối, phím tắt, cài như ứng dụng và dùng khi mất mạng.
 
@@ -46,6 +49,7 @@ Import repo và đặt **Root Directory** là `web`. Không cần biến môi tr
 - `web/lib/vi.ts` đổi chữ tiếng Việt thành mã âm cho Bambu.
 - `web/lib/tts.worker.ts` tải model từ Hugging Face và chạy bằng WebAssembly.
 - `web/public/samples` là câu nghe thử của từng giọng, thu từ chính ứng dụng. Thêm giọng mới thì thêm tệp cùng tên.
+- `web/public/demo` là các câu của bài mẫu đầu tiên, tạo sẵn từ chính ứng dụng. Đổi bài mẫu thì phải tạo lại, kiểm thử sẽ báo tệp nào thiếu.
 - `tools/build_vi_table.py` tạo lại `vi-syllables.json`, `vocab.json` và các tệp giọng Việt trong `web/public`.
 
 ## Giấy phép
