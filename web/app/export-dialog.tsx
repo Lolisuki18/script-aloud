@@ -3,11 +3,14 @@ import { useEffect, useRef, useState } from "react";
 import { encodeMp3, encodeWav } from "@/lib/audio";
 import { download } from "@/lib/download";
 import { UserError, t } from "@/lib/i18n";
+import type { Slot } from "@/lib/media";
+import { explain } from "@/lib/report";
 import { type Cue, chapters } from "@/lib/script";
 import { type Clips, type Music, type Step, cutSteps, render, subtitles, toSrt } from "@/lib/timeline";
 import { type Look, type Scene, makeVideo } from "@/lib/video";
 import { zip } from "@/lib/zip";
 import { Dialog } from "./dialog";
+import { Report } from "./report";
 import { VideoLook, type VideoRole } from "./video-look";
 
 /** Everything an export needs, taken once every line is recorded. */
@@ -69,12 +72,13 @@ export function ExportDialog(props: {
   chapterCount: number;
   /** For the preview, so it works before anything is recorded. */
   scene: Scene;
-  onLook(change: Partial<Look>): void;
+  onStyle(style: Look["style"]): void;
+  onFile(slot: Slot, file: File | null): Promise<void>;
   /** Records what is missing. Null if that was stopped. */
   getTake(): Promise<Take | null>;
   onClose(): void;
 }) {
-  const { name, onName, roles, chapterCount, scene, onLook, getTake, onClose } = props;
+  const { name, onName, roles, chapterCount, scene, onStyle, onFile, getTake, onClose } = props;
   const [busy, setBusy] = useState<{ what: string; ratio?: number } | null>(null);
   const [error, setError] = useState("");
   const abort = useRef<AbortController>(null);
@@ -89,8 +93,7 @@ export function ExportDialog(props: {
       else setError(t("Chưa tạo xong giọng đọc nên chưa xuất được."));
     } catch (e) {
       if (!abort.current?.signal.aborted) {
-        console.error(e);
-        setError(e instanceof UserError ? e.message : t("Không xuất được tệp. Hãy thử lại hoặc chọn định dạng khác."));
+        setError(e instanceof UserError ? e.message : explain(t("Không xuất được tệp. Hãy thử lại hoặc chọn định dạng khác."), e));
       }
     } finally {
       setBusy(null);
@@ -122,6 +125,7 @@ export function ExportDialog(props: {
       {error && (
         <p role="alert" className="mb-2 text-sm font-medium text-alert">
           {error}
+          <Report error={error} />
         </p>
       )}
       {busy?.ratio !== undefined && (
@@ -144,7 +148,7 @@ export function ExportDialog(props: {
           className="mt-1 w-full rounded-md border border-rule bg-paper px-3 py-2 text-base placeholder:text-faded focus-visible:border-ink disabled:opacity-60"
         />
       </label>
-      <VideoLook look={scene.look} scene={scene} roles={roles} onChange={onLook} />
+      <VideoLook look={scene.look} scene={scene} roles={roles} onStyle={onStyle} onFile={onFile} />
       <ul>
         <Row Icon={Smartphone} what={t("Video dọc")} note={t("MP4 1080 × 1920, chữ chạy theo tiếng. Cho TikTok, Reels, Shorts.")} busy={busy?.what} onClick={(what) => video(what, 1080, 1920)} />
         <Row Icon={Monitor} what={t("Video ngang")} note={t("MP4 1920 × 1080. Cho YouTube.")} busy={busy?.what} onClick={(what) => video(what, 1920, 1080)} />

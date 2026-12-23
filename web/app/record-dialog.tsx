@@ -2,8 +2,10 @@ import { ChevronLeft, ChevronRight, Mic, Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { decodeMusic, encodeWav, tidyVoice } from "@/lib/audio";
 import { t } from "@/lib/i18n";
+import { explain } from "@/lib/report";
 import type { Clips } from "@/lib/timeline";
 import { Dialog } from "./dialog";
+import { Report } from "./report";
 
 /** Read the lines of one role into the microphone, one at a time. */
 export function RecordDialog(props: {
@@ -48,9 +50,9 @@ export function RecordDialog(props: {
       next.start();
       recorder.current = next;
       setPhase("recording");
-    } catch {
+    } catch (e) {
       setPhase("idle");
-      setError(t("Không dùng được micro. Hãy cho phép trang này dùng micro trong trình duyệt rồi thử lại."));
+      setError(explain(t("Không dùng được micro. Hãy cho phép trang này dùng micro trong trình duyệt rồi thử lại."), e));
     }
   }
 
@@ -61,8 +63,7 @@ export function RecordDialog(props: {
       if (voice) await onRecorded(key, voice);
       else setError(t("Không nghe thấy gì. Hãy kiểm tra micro rồi thu lại."));
     } catch (e) {
-      console.error(e);
-      setError(t("Không lưu được câu này. Hãy thu lại."));
+      setError(explain(t("Không lưu được câu này. Hãy thu lại."), e));
     }
     setPhase("idle");
   }
@@ -93,6 +94,7 @@ export function RecordDialog(props: {
       {error && (
         <p role="alert" className="mb-4 text-sm font-medium text-alert">
           {error}
+          <Report error={error} />
         </p>
       )}
       <div className="flex flex-wrap gap-2">

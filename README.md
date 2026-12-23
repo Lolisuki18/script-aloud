@@ -13,12 +13,14 @@
 - 12 hiệu ứng âm thanh, ví dụ `[tiếng: mưa]`. Âm thanh do ứng dụng tự tạo, không dùng bản thu của ai.
 - Âm thanh nền dưới lời đọc bằng `[nền: mưa]`, tới khi gặp `[nền: tắt]`.
 - Sắp xếp lại câu bằng kéo thả hoặc phím mũi tên.
+- Nhạc nền, ảnh nền, ảnh từng vai được lưu cùng bài. **Tập tiếp theo** mở bài mới với cùng giọng, nhạc và ảnh.
+- Khi có lỗi bất ngờ, nút **Báo lỗi qua Telegram** chép sẵn thông tin trình duyệt và lỗi, không kèm kịch bản.
 - Bài mẫu đầu tiên nghe được ngay. Ứng dụng hỏi trước khi tải bộ giọng lần đầu.
 - Tự thu giọng cho một vai bằng micro, các vai còn lại do máy đọc.
 - Cách đọc riêng cho tên và từ viết tắt, nhạc nền tự nhỏ khi có người nói.
 - Nghe ngay khi đang tạo, bấm vào câu bất kỳ để nghe từ đó.
 - Mở tệp `.txt`, `.docx`, `.srt`. Lưu nhiều bài và cả giọng đã tạo trong trình duyệt.
-- Sao lưu tất cả bài và bản tự thu thành một tệp `.zip`, chia sẻ bài bằng link (nội dung nằm trong link, không qua server).
+- Sao lưu tất cả bài, bản tự thu, nhạc và ảnh thành một tệp `.zip`, chia sẻ bài bằng link (nội dung nằm trong link, không qua server).
 - Học ngoại ngữ: lặp câu, chừa thời gian nói theo, đọc chậm, viết `câu gốc // bản dịch` để hiện song ngữ.
 - Xuất MP3, WAV, phụ đề SRT, video MP4 dọc hoặc ngang (ba kiểu chữ, ảnh nền, ảnh từng vai), riêng từng vai, riêng từng chương.
 - Giao diện tiếng Việt (`/`) và tiếng Anh (`/en`).
@@ -36,6 +38,7 @@ npm test
 ## Đưa lên Vercel
 
 Import repo và đặt **Root Directory** là `web`. Không cần biến môi trường.
+Sơ đồ trang (`/sitemap.xml`) và ảnh xem trước tự lấy tên miền chính của dự án trên Vercel.
 
 ## Cách hoạt động
 
