@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, BookOpen, CopyPlus, Download, FolderOpen, Link, Plus, Trash2 } from "lucide-react";
+import { Archive, BookOpen, CopyPlus, Download, FolderOpen, Link, Plus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
@@ -19,6 +19,9 @@ import { Report } from "./report";
 import { Rich } from "./rich";
 import { Studio } from "./studio";
 
+/** The script that was deleted last. `blank` is the empty one that took its place, if it was the only one. */
+type Trash = { id: string; work: Work; media: Media[]; blank?: string };
+
 const LONG_LINK = 4000; // chat apps start to cut links around here
 
 export function Workspace() {
@@ -26,6 +29,7 @@ export function Workspace() {
   const [error, setError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
+  const [trash, setTrash] = useState<Trash | null>(null); // until the next one is deleted or the page closes
   const [isChoosing, setIsChoosing] = useState(false); // a sample
   const [round, setRound] = useState(0); // opens the script again when its files came from a backup
   const speech = useSpeech(); // kept here so changing scripts does not load the models again
@@ -136,17 +140,38 @@ export function Workspace() {
     return () => removeEventListener("hashchange", onHash);
   }, []);
 
-  function remove() {
-    if (!confirm(t("Xóa bài “{title}”? Không thể lấy lại.", { title: shelf.titles[shelf.open] }))) return;
-    deleteWork(shelf.open);
-    void deleteMedia(shelf.open);
+  async function remove() {
+    const id = shelf.open;
+    // Copies in memory, because a file from storage can stop working once it is deleted there.
+    const media = await Promise.all(
+      (await loadMedia(id)).map(async ({ slot, file }) => ({ slot, file: new File([await file.arrayBuffer()], file.name, { type: file.type }) })),
+    ).catch(() => []);
+    const work = loadWork(id);
+    deleteWork(id);
+    void deleteMedia(id);
     const titles = { ...shelf.titles };
-    delete titles[shelf.open];
+    delete titles[id];
     const last = Object.keys(titles).at(-1);
-    if (last) return open(last, titles);
-    const id = newId();
-    saveWork(id, EMPTY);
-    open(id, { [id]: titleOf(EMPTY) });
+    const blank = last ? undefined : newId();
+    if (blank) {
+      saveWork(blank, EMPTY);
+      titles[blank] = titleOf(EMPTY);
+    }
+    open(last ?? blank!, titles);
+    setTrash({ id, work, media, blank });
+  }
+
+  async function restore({ id, work, media, blank }: Trash) {
+    if (!saveWork(id, work)) return say("", t("Trình duyệt không còn chỗ lưu. Hãy xóa bớt bài cũ rồi thử lại."));
+    const saved = await Promise.all(media.map(({ slot, file }) => saveMedia(id, slot, file)));
+    const titles = { ...shelf.titles, [id]: titleOf(work) };
+    if (blank && JSON.stringify(loadWork(blank)) === JSON.stringify(EMPTY)) {
+      deleteWork(blank);
+      delete titles[blank];
+    }
+    setTrash(null);
+    open(id, Object.fromEntries(Object.entries(titles).sort(([a], [b]) => Number(a) - Number(b)))); // back in its old place
+    if (saved.includes(false)) say("", t("Trình duyệt không còn chỗ, nên thiếu một số nhạc và ảnh."));
   }
 
   const button = "inline-flex items-center gap-2 rounded-md border border-ink px-3 py-2 font-semibold hover:bg-paper sm:px-4";
@@ -208,6 +233,18 @@ export function Workspace() {
         <p role="status" className="w-full empty:hidden">
           {note}
         </p>
+        {trash && (
+          <div role="status" className="flex w-full flex-wrap items-center gap-x-4">
+            {t("Đã xóa “{title}”.", { title: titleOf(trash.work) })}
+            <button type="button" onClick={() => restore(trash)} className="inline-flex items-center gap-1.5 py-1.5 font-medium underline underline-offset-4">
+              <Undo2 />
+              {t("Hoàn tác")}
+            </button>
+            <button type="button" aria-label={t("Đóng")} title={t("Đóng")} onClick={() => setTrash(null)} className="p-1.5 text-faded hover:text-ink">
+              <X />
+            </button>
+          </div>
+        )}
         {error && (
           <p role="alert" className="w-full font-medium text-alert">
             {error}

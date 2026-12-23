@@ -17,7 +17,8 @@
 - Khi có lỗi bất ngờ, nút **Báo lỗi qua Telegram** chép sẵn thông tin trình duyệt và lỗi, không kèm kịch bản.
 - **Bài mẫu** có sẵn 7 kịch bản: truyện kể, podcast, học ngoại ngữ, cổ tích, quảng cáo, chuyện ma, thư giãn.
 - Bài mẫu đầu tiên nghe được ngay. Ứng dụng hỏi trước khi tải bộ giọng lần đầu.
-- Bấm vào tên nhân vật trong kịch bản để đổi giọng ngay tại chỗ.
+- Bấm vào tên nhân vật trong kịch bản để đổi giọng ngay tại chỗ, nghe thử bằng câu mẫu hoặc câu của chính nhân vật.
+- Đổi tên nhân vật một lần cho cả bài, thêm câu thoại bằng một chạm, thẻ hiệu ứng có nền riêng. Xóa nhầm bài thì bấm **Hoàn tác**.
 - Tự thu giọng cho một vai bằng micro, các vai còn lại do máy đọc.
 - Cách đọc riêng cho tên và từ viết tắt, nhạc nền tự nhỏ khi có người nói.
 - Nghe ngay khi đang tạo, bấm vào câu bất kỳ để nghe từ đó.

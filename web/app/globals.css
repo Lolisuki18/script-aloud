@@ -18,6 +18,9 @@
 :root {
   color-scheme: light dark;
 }
+html {
+  scroll-padding-bottom: 10rem; /* the player bar, and the names above it */
+}
 :root[data-theme="light"] {
   color-scheme: light;
 }
@@ -57,6 +60,14 @@ body {
 
 .name-mark {
   background-color: var(--solid);
+}
+
+/* Behind [chậm], [tiếng: mưa] and other tags that the app understands. A tag with a typing error has none. */
+.tag-mark {
+  color: transparent;
+  background-color: color-mix(in srgb, var(--color-ink) 12%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-ink) 12%, transparent);
+  border-radius: 3px;
 }
 
 /* A stroke of highlighter that runs along the text, across line breaks. --marker is the speaker's colour. */

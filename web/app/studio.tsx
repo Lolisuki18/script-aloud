@@ -10,12 +10,13 @@ import { SAMPLE_RATE, decodeMusic } from "@/lib/audio";
 import { castDialogue } from "@/lib/casting";
 import { saveClip } from "@/lib/clips";
 import { UserError, t, uiLang } from "@/lib/i18n";
-import { type Slot, loadMedia, saveMedia } from "@/lib/media";
+import { type Slot, loadMedia, moveMedia, saveMedia } from "@/lib/media";
 import { explain } from "@/lib/report";
 import { samples } from "@/lib/samples";
-import { REPEATS, type Role, type Work, castOf, loadWork, saveWork, titleOf } from "@/lib/saved";
+import { REPEATS, type Role, type Work, castOf, loadWork, renameRole, saveWork, titleOf } from "@/lib/saved";
 import {
-  type Cue, MIC, NARRATOR, OFF, SOUND, SOUNDS, STYLES, applyReadings, chapters, micRequest, parseReadings, parseScript, rowsOf,
+  type Cue, MIC, NARRATOR, OFF, SOUND, SOUNDS, STYLES, applyReadings, chapters, micKey, micRequest, newLine, parseReadings, parseScript, rowsOf,
+  splitTags,
 } from "@/lib/script";
 import { type Clips, LETTERS_PER_SECOND, type Music, buildSteps, subtitles } from "@/lib/timeline";
 import { type Progress, isMic, useRecorder } from "@/lib/use-recorder";
@@ -28,7 +29,7 @@ import { Player, type PlayerHandle } from "./player";
 import { RecordDialog } from "./record-dialog";
 import { Report } from "./report";
 import { Rich } from "./rich";
-import { VoiceDialog, VoicePicker, voiceName } from "./voice-picker";
+import { type Trial, VoiceDialog, VoicePicker, voiceName } from "./voice-picker";
 
 const MARKERS = ["#ffe14d", "#8debb0", "#ff9fc6", "#8fd0ff", "#ffb672", "#c7b2ff"];
 const NO_MARKER = "#c3ccd4"; // a sound effect outside any role
@@ -85,7 +86,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   const change = (part: Partial<Work>) => setWork((w) => ({ ...w, ...part }));
   const [{ music, image, faces }, setMedia] = useState<Media>({ music: null, image: null, faces: {} });
   const look: Look = { style: videoStyle, image, faces };
-  const [castNote, setCastNote] = useState<{ text: string; before?: string } | null>(null);
+  const [castNote, setCastNote] = useState<{ text: string; before?: string; renamed?: { from: string; to: string } } | null>(null);
   const [touched, setTouched] = useState<{ speaker: string; left: number; top: number } | null>(null); // the name clicked in the script
   const [pickingFor, setPickingFor] = useState<string | null>(null);
   const [isInserting, setIsInserting] = useState(false);
@@ -114,18 +115,24 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
 
   const cues = useMemo(() => parseScript(script, oneVoice), [script, oneVoice]);
   const cast = useMemo(() => castOf(cues, edits), [cues, edits]);
-  const requests = useMemo(() => {
+  const requestOf = useMemo(() => {
     const map = parseReadings(readings);
-    return cues.map((cue) => {
-      if (cue.sound) return { text: cue.sound, voice: SOUND, speed: 1 };
-      const { voice, speed } = cast[cue.speaker];
-      if (voice === MIC) return micRequest(cue);
+    return (cue: Cue, { voice, speed }: Role) => {
       const pace = (cue.pace ?? 1) * (study.slow ? SLOW : 1);
       return { text: applyReadings(cue.text, map), voice, speed: Math.min(1.6, Math.max(0.5, speed * pace)) };
-    });
-  }, [cues, cast, readings, study.slow]);
+    };
+  }, [readings, study.slow]);
+  const requests = useMemo(
+    () =>
+      cues.map((cue) => {
+        if (cue.sound) return { text: cue.sound, voice: SOUND, speed: 1 };
+        const role = cast[cue.speaker];
+        return role.voice === MIC ? micRequest(cue) : requestOf(cue, role);
+      }),
+    [cues, cast, requestOf],
+  );
   const keys = useMemo(() => requests.map((r) => JSON.stringify(r)), [requests]);
-  const { clips, busyKey, progress, error, setError, record, add, stop } = useRecorder(speech, keys, requests);
+  const { clips, busyKey, progress, error, setError, record, make, add, stop } = useRecorder(speech, keys, requests);
   // While listening, a line you still have to record is silent, so you can say it out loud.
   const heard = useMemo(() => {
     const mine: Clips = {};
@@ -167,6 +174,21 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
     }
   }
 
+  function addLine(speaker: string) {
+    const field = sheet.current!;
+    const { from, to, text } = newLine(script, document.activeElement === field ? field.selectionStart : script.trimEnd().length, speaker);
+    field.focus();
+    field.setSelectionRange(from, to);
+    document.execCommand("insertText", false, text);
+  }
+
+  /** A line that says enough about a voice, and does not take long to make. */
+  function trialOf(speaker: string): Trial | undefined {
+    const own = cues.filter((c) => c.speaker === speaker && !c.sound);
+    const cue = own.find((c) => c.text.length > 15 && c.text.length < 120) ?? own[0];
+    return cue && { text: cue.text, make: (voice) => make(requestOf(cue, { ...cast[speaker], voice })) };
+  }
+
   const linesOf = (speaker: string) => {
     const texts = new Map(cues.flatMap((c, i) => (c.speaker === speaker && isMic(requests[i]) ? [[keys[i], c.text]] : [])));
     return Array.from(texts, ([key, text]) => ({ key, text }));
@@ -175,6 +197,21 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
     add({ [key]: audio });
     void navigator.storage?.persist?.(); // ask the browser not to clear these on its own
     if (!(await saveClip(key, audio, true))) setError(t("Trình duyệt không lưu được câu vừa thu. Hãy xuất tệp trước khi đóng trang."));
+  }
+
+  function rename(from: string, to: string): boolean {
+    const next = renameRole(work, from, to);
+    if (!next) return false;
+    // A recording is found by the name of its role.
+    cues.forEach((cue, i) => {
+      if (cue.speaker === from && isMic(requests[i]) && clips[keys[i]]) void keepVoice(micKey({ ...cue, speaker: to }), clips[keys[i]]);
+    });
+    void moveMedia(id, `face/${from}`, `face/${to}`);
+    setMedia((media) => ({ ...media, faces: Object.fromEntries(Object.entries(media.faces).map(([name, face]) => [name === from ? to : name, face])) }));
+    change(next);
+    setTouched(null);
+    setCastNote({ text: t("Đã đổi {from} thành {to}. Chỗ lời thoại nhắc tên vẫn như cũ.", { from, to }), renamed: { from, to } });
+    return true;
   }
 
   /** The keyboard's undo also takes this back, unlike a change made through state. */
@@ -253,7 +290,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   return (
     <main className="mx-auto max-w-6xl px-4 sm:px-6">
       <div className="grid items-start gap-6 lg:grid-cols-[1fr_20rem] lg:grid-rows-[auto_1fr]">
-        <section aria-label={t("Kịch bản")} className="rounded-md bg-paper py-4 pr-4 pl-10 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10 sm:pl-14">
+        <section aria-label={t("Kịch bản")} className="group/sheet min-w-0 rounded-md bg-paper py-4 pr-4 pl-10 shadow-sm has-[#script:focus-visible]:ring-2 has-[#script:focus-visible]:ring-ink sm:p-10 sm:pl-14">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <label className="-ml-2 flex w-full min-w-0 cursor-text items-center gap-2 rounded-md border border-transparent px-2 py-1 hover:border-rule has-focus-visible:outline-3 has-focus-visible:outline-ink sm:w-auto sm:flex-1">
               <Pencil className="text-faded" />
@@ -317,11 +354,12 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
             <p role="status" className="empty:hidden sm:ml-2">
               {castNote?.text}
             </p>
-            {castNote?.before !== undefined && (
+            {(castNote?.before !== undefined || castNote?.renamed) && (
               <button
                 type="button"
                 onClick={() => {
-                  change({ script: castNote.before });
+                  if (castNote.renamed) rename(castNote.renamed.to, castNote.renamed.from);
+                  else change({ script: castNote.before });
                   setCastNote(null);
                 }}
                 className="inline-flex items-center gap-1.5 font-medium underline underline-offset-4"
@@ -399,6 +437,30 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               </button>
             )}
           </div>
+          {/* Stays in reach above the player bar while someone writes. */}
+          {!oneVoice && speakers.some((s) => s !== NARRATOR) && (
+            <div role="group" aria-label={t("Thêm câu thoại")} className="bottom-24 z-10 -ml-1 flex items-center gap-2 overflow-x-auto bg-paper p-1 pt-3 text-sm group-has-[#script:focus]/sheet:sticky">
+              <span aria-hidden className="shrink-0 text-faded">
+                {t("Thêm câu:")}
+              </span>
+              {speakers
+                .filter((s) => s !== NARRATOR)
+                .map((speaker) => (
+                  <button
+                    key={speaker}
+                    type="button"
+                    aria-label={t("Thêm câu cho {name}", { name: speaker })}
+                    onMouseDown={(e) => e.preventDefault()} // keeps the cursor, and the keyboard of a phone
+                    onClick={() => addLine(speaker)}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-sm px-2.5 py-1.5 font-semibold text-[#16212c] hover:brightness-95"
+                    style={{ background: markerOf(speaker) }}
+                  >
+                    <Plus className="size-3.5" />
+                    {speaker}
+                  </button>
+                ))}
+            </div>
+          )}
         </section>
 
         {/* Stays in view next to a long script, and scrolls by itself when there are many roles. */}
@@ -421,6 +483,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 clips={clips}
                 onRecord={() => setRecordingFor(speaker)}
                 marker={markerOf(speaker)}
+                onRename={speaker === NARRATOR ? undefined : (to) => rename(speaker, to)}
+                trial={trialOf(speaker)}
                 onChange={(role) => editRole(speaker, role)}
               />
             ))}
@@ -549,7 +613,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
         </div>
       </div>
       {pickingFor && cast[pickingFor] && (
-        <VoiceDialog speaker={nameOf(pickingFor)} value={cast[pickingFor].voice} onChange={(voice) => editRole(pickingFor, { voice })} onClose={() => setPickingFor(null)} />
+        <VoiceDialog speaker={nameOf(pickingFor)} value={cast[pickingFor].voice} trial={trialOf(pickingFor)} onChange={(voice) => editRole(pickingFor, { voice })} onClose={() => setPickingFor(null)} />
       )}
       {isArranging && (
         <ArrangeDialog
@@ -634,6 +698,17 @@ function Status(props: { download: { loaded: number; total: number } | null; pro
   );
 }
 
+const Tagged = ({ children }: { children: string }) =>
+  splitTags(children).map((part, i) =>
+    part.isTag ? (
+      <mark key={i} className="tag-mark">
+        {part.text}
+      </mark>
+    ) : (
+      part.text
+    ),
+  );
+
 function Highlights(props: {
   script: string;
   cues: Cue[];
@@ -652,7 +727,7 @@ function Highlights(props: {
         const rowAt = before.lastIndexOf("\n") + 1;
         return (
           <span key={i} style={marker}>
-            {before.slice(0, rowAt)}
+            <Tagged>{before.slice(0, rowAt)}</Tagged>
             {/* In the margin, for the mouse. The keyboard has Ctrl+Enter and the slider. */}
             {(i === 0 || rowAt > 0 || cues[i - 1].text.length > 90) && (
               <button
@@ -666,12 +741,12 @@ function Highlights(props: {
               </button>
             )}
             {nameAt < 0 ? (
-              before.slice(rowAt)
+              <Tagged>{before.slice(rowAt)}</Tagged>
             ) : (
               <>
                 {before.slice(rowAt, nameAt)}
                 <mark className="name-mark rounded-xs text-transparent">{cue.speaker}</mark>
-                {before.slice(nameAt + cue.speaker.length)}
+                <Tagged>{before.slice(nameAt + cue.speaker.length)}</Tagged>
               </>
             )}
             <span
@@ -681,13 +756,64 @@ function Highlights(props: {
               className="stroke"
               data-state={stateOf(i)}
             >
-              {cue.text}
+              <Tagged>{cue.text}</Tagged>
             </span>
           </span>
         );
       })}
-      {script.slice(cues.at(-1)?.end ?? 0)}
+      <Tagged>{script.slice(cues.at(-1)?.end ?? 0)}</Tagged>
     </>
+  );
+}
+
+function RoleName({ name, marker, onRename }: { name: string; marker: string; onRename?(to: string): boolean }) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [isRefused, setIsRefused] = useState(false);
+  function finish(typed: string) {
+    const to = typed.normalize("NFC").trim().replace(/\s+/g, " ");
+    const isDone = !to || to === name || onRename!(to);
+    setIsRefused(!isDone);
+    if (isDone) setIsEditing(false);
+  }
+  if (isEditing) {
+    return (
+      <>
+        <input
+          type="text"
+          autoFocus
+          maxLength={30}
+          defaultValue={name}
+          aria-label={t("Tên mới của {name}", { name })}
+          aria-invalid={isRefused}
+          onFocus={(e) => e.target.select()}
+          onBlur={(e) => finish(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return; // Enter that belongs to the input method
+            if (e.key === "Escape") e.currentTarget.value = name;
+            if (e.key === "Enter" || e.key === "Escape") finish(e.currentTarget.value);
+          }}
+          className="w-full rounded-xs px-1.5 font-semibold text-[#16212c]"
+          style={{ background: marker }}
+        />
+        {isRefused && (
+          <p role="alert" className="mt-1.5 text-sm font-medium text-alert">
+            {t("Tên này đã có hoặc không dùng được. Tên chỉ gồm chữ, số và dấu cách.")}
+          </p>
+        )}
+      </>
+    );
+  }
+  return (
+    <div className="flex items-center gap-1">
+      <h3 className="max-w-full truncate rounded-xs px-1.5 font-semibold text-[#16212c]" style={{ background: marker }}>
+        {name}
+      </h3>
+      {onRename && (
+        <button type="button" aria-label={t("Đổi tên {name}", { name })} title={t("Đổi tên {name}", { name })} onClick={() => setIsEditing(true)} className="-my-1.5 rounded-sm p-2 text-faded hover:text-ink">
+          <Pencil className="size-3.5" />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -699,15 +825,16 @@ function CastMember(props: {
   lines: { key: string; text: string }[];
   clips: Clips;
   onRecord(): void;
+  /** False if the name cannot be used. Missing for the narrator, whose name is not in the script. */
+  onRename?(to: string): boolean;
+  trial?: Trial;
   onChange(role: Partial<Role>): void;
 }) {
-  const { name, role, marker, lines, clips, onRecord, onChange } = props;
+  const { name, role, marker, lines, clips, onRecord, onRename, trial, onChange } = props;
   return (
     <li className="rounded-md bg-paper p-4 shadow-sm">
-      <h3 className="w-fit max-w-full truncate rounded-xs px-1.5 font-semibold text-[#16212c]" style={{ background: marker }}>
-        {name}
-      </h3>
-      <VoicePicker speaker={name} value={role.voice} onChange={(voice) => onChange({ voice })} />
+      <RoleName name={name} marker={marker} onRename={onRename} />
+      <VoicePicker speaker={name} value={role.voice} trial={trial} onChange={(voice) => onChange({ voice })} />
       {role.voice === MIC ? (
         <button type="button" aria-haspopup="dialog" onClick={onRecord} className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-ink px-3 py-2.5 text-sm font-semibold text-paper">
           <Mic />
