@@ -1,8 +1,9 @@
 import type { MetadataRoute } from "next";
-import { LANGUAGES, SITE } from "./site";
-
-const languages = Object.fromEntries(Object.entries(LANGUAGES).map(([lang, path]) => [lang, new URL(path, SITE).href]));
+import { SITE, languagesOf } from "./site";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  return [languages.vi, languages.en].map((url) => ({ url, alternates: { languages } }));
+  return ["", "/privacy", "/terms"].flatMap((page) => {
+    const languages = Object.fromEntries(Object.entries(languagesOf(page)).map(([lang, path]) => [lang, new URL(path, SITE).href]));
+    return [languages.vi, languages.en].map((url) => ({ url, alternates: { languages } }));
+  });
 }
