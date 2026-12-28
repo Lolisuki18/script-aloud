@@ -182,10 +182,10 @@ export const breathe = () =>
 export async function encodeMp3(audio: Float32Array): Promise<Blob> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const encoder = new Mp3Encoder(1, SAMPLE_RATE, 96);
-  const pcm = toPcm16(audio);
   const chunks: BlobPart[] = [];
-  for (let i = 0; i < pcm.length; i += 1152 * 200) {
-    chunks.push(new Uint8Array(encoder.encodeBuffer(pcm.subarray(i, i + 1152 * 200))));
+  for (let i = 0; i < audio.length; i += 1152 * 200) {
+    // Converted in pieces: a second copy of an hour of sound would take 170 MB.
+    chunks.push(new Uint8Array(encoder.encodeBuffer(toPcm16(audio.subarray(i, i + 1152 * 200)))));
     await breathe();
   }
   chunks.push(new Uint8Array(encoder.flush()));

@@ -85,6 +85,13 @@ export const EN: Record<string, string> = {
   "Giữ lại": "Keep",
   "Trình duyệt đang chặn bộ nhớ nên không xem được dung lượng.": "Your browser is blocking storage, so its use cannot be shown.",
   "Chưa xóa được. Hãy đóng các tab ScriptAloud khác rồi thử lại.": "Could not delete this. Close other ScriptAloud tabs and try again.",
+  "Trình duyệt không đủ chỗ cho sách này. Hãy chọn ít chương hơn hoặc xóa bớt bài cũ.": "Your browser has no room for this book. Choose fewer chapters or delete old scripts.",
+  "Mở sách": "Open a book",
+  "Mỗi chương mở thành một bài riêng, do một giọng đọc.": "Each chapter opens as its own script, read by one voice.",
+  "Mở {n} chương": "Open {n} chapters",
+  "Đã mở {n} chương. Để tải hết một lượt, bấm Thêm rồi Tải nhiều bài.": "Opened {n} chapters. To save them all at once, press More, then Save several.",
+  "Sách này có khóa bản quyền nên không mở được.": "This book is copy-protected, so it cannot be opened.",
+  "Phần {n}": "Part {n}",
   "Tải nhiều bài": "Save several",
   "Mỗi bài thành một tệp MP3, tất cả nằm trong một tệp zip.": "Each script becomes an MP3 file, all in one zip file.",
   "Chọn tất cả": "Choose all",
@@ -118,8 +125,8 @@ export const EN: Record<string, string> = {
   "Đã mở lại {n} bài từ bản sao lưu.": "Scripts opened from the backup: {n}.",
   "Trình duyệt không còn chỗ, nên thiếu một số câu bạn tự thu hoặc nhân vật đã lưu.": "Your browser ran out of storage, so some of your recordings are missing.",
   "Tệp {name} không có chữ nào.": "There is no text in {name}.",
-  "Không đọc được tệp {name}. Hãy dùng tệp .txt, .docx, .srt hoặc bản sao lưu .zip.":
-    "{name} could not be read. Use a .txt, .docx or .srt file, or a .zip backup.",
+  "Không đọc được tệp {name}. Hãy dùng tệp .txt, .docx, .srt, .epub hoặc bản sao lưu .zip.":
+    "{name} could not be read. Use a .txt, .docx, .srt or .epub file, or a .zip backup.",
   "Đã tải bản sao lưu của {n} bài. Bấm Mở tệp để mở lại, kể cả trên máy khác.":
     "Backup downloaded. Scripts in it: {n}. Use Open file to bring them back, on any device.",
   "Không tạo được bản sao lưu. Hãy thử lại.": "The backup could not be made. Please try again.",

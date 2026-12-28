@@ -10,6 +10,7 @@ import { EN } from "./en.ts";
 import { setLang } from "./i18n.ts";
 import { firstScript, samples } from "./samples.ts";
 import { decodeText, srtToText } from "./import.ts";
+import { splitBook } from "./epub.ts";
 import { explain, isUnexpected, reportOf } from "./report.ts";
 import { EMPTY, type Work, castOf, cleanKnown, cleanWork, nextEpisode, recognise, renameRole, titleOf } from "./saved.ts";
 import { fromHash, toHash } from "./share.ts";
@@ -424,6 +425,20 @@ test("only recordings of lines that are in no script can be cleared", () => {
   const works = [{ ...EMPTY, script: "Lan: [to] Chào." }, { ...EMPTY, script: "Nam: Ừ.", oneVoice: true }];
   assert.deepEqual([...unusedRecordings([...kept, ...gone], works)], gone);
   assert.deepEqual(lineOf(gone[0]), { speaker: "Lan", text: "Câu đã sửa." });
+});
+
+test("books are cut into chapters by their contents", () => {
+  const page = (path: string, text: string, anchors: [string, number][] = []) => ({ path, text, anchors: new Map(anchors) });
+  const entry = (title: string, path?: string, id = "", children: object[] = []) => ({ title, path, id, children }) as Parameters<typeof splitBook>[1][number];
+  const pages = [page("bia", "Tác giả A"), page("p1", "PHẦN 1"), page("a", "Chương 1\nMột. \n\n Hai."), page("a2", "Ba."), page("b", "Chương 2\nBốn.\nChương 3\nNăm.", [["c3", 14]])];
+  const contents = [entry("Phần 1", "p1", "", [entry("Chương 1", "a", "", [entry("Mục nhỏ", "a2")]), entry("Chương 2", "b"), entry("Chương 3", "b", "c3")]), entry("Mất", "x")];
+  assert.deepEqual(splitBook(pages, contents), [
+    { title: "Mở đầu", text: "Tác giả A" },
+    { title: "Chương 1", text: "Chương 1\nMột.\nHai.\nBa." }, // goes on in the next file, and its section does not start another
+    { title: "Chương 2", text: "Chương 2\nBốn." },
+    { title: "Chương 3", text: "Chương 3\nNăm." },
+  ]);
+  assert.deepEqual(splitBook(pages.slice(2), []).map((c) => c.title), ["Chương 1", "Chương 2"]);
 });
 
 test("files with the same name get a number", () => {
