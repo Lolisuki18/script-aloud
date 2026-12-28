@@ -6,6 +6,7 @@ import { t } from "@/lib/i18n";
 import { explain } from "@/lib/report";
 import type { useSpeech } from "@/lib/use-speech";
 import { numberTwins, zip } from "@/lib/zip";
+import { Checklist } from "./checklist";
 import { Dialog } from "./dialog";
 import { fileName } from "./export-dialog";
 import { Report } from "./report";
@@ -46,30 +47,10 @@ export function BatchDialog({ titles, speech, onClose }: { titles: Record<string
     }
   }
 
-  const check = "flex cursor-pointer items-center gap-3 py-2.5 has-disabled:cursor-default has-disabled:opacity-60";
   return (
     <Dialog title={t("Tải nhiều bài")} onClose={onClose}>
       <p className="text-sm text-faded">{t("Mỗi bài thành một tệp MP3, tất cả nằm trong một tệp zip.")}</p>
-      <label className={`${check} mt-2 border-b border-rule font-semibold`}>
-        <input type="checkbox" disabled={!!now} checked={chosen.length === ids.length} onChange={(e) => setChosen(e.target.checked ? ids : [])} className="size-4 accent-ink" />
-        {t("Chọn tất cả")}
-      </label>
-      <ul>
-        {ids.map((id) => (
-          <li key={id} className="border-b border-rule last:border-0">
-            <label className={check}>
-              <input
-                type="checkbox"
-                disabled={!!now}
-                checked={chosen.includes(id)}
-                onChange={(e) => setChosen(e.target.checked ? [...chosen, id] : chosen.filter((c) => c !== id))}
-                className="size-4 shrink-0 accent-ink"
-              />
-              <span className="min-w-0 truncate">{titles[id]}</span>
-            </label>
-          </li>
-        ))}
-      </ul>
+      <Checklist titles={titles} chosen={chosen} disabled={!!now} onChange={setChosen} />
       <div className="sticky -bottom-4 -mx-5 -mb-4 border-t border-rule bg-paper px-5 py-4 text-sm">
         {now ? (
           <>

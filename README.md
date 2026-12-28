@@ -54,6 +54,7 @@ Mỗi nhân vật một giọng, chạy ngay trong trình duyệt, kịch bản 
 - **7 bài mẫu**: truyện kể, podcast, học ngoại ngữ, cổ tích, quảng cáo, chuyện ma, thư giãn.
 - **Tập tiếp theo** mở bài mới với cùng giọng, nhạc và ảnh.
 - **Mở tệp** `.txt`, `.docx`, `.srt`.
+- **Mở sách** `.epub`: mỗi chương thành một bài riêng, tải cả cuốn thành nhiều tệp MP3 trong một lượt.
 - **Tự lưu** trong trình duyệt. Xóa nhầm bài thì bấm **Hoàn tác**.
 - **Dung lượng**: xem trình duyệt đang giữ bao nhiêu, dọn bộ giọng, câu đã tạo và bản tự thu không còn dùng.
 - **Sao lưu** tất cả thành một tệp zip, hoặc **chia sẻ** một bài bằng link. Nội dung nằm trong link, không qua server.
@@ -167,6 +168,7 @@ Viết bằng Next.js, React và Tailwind CSS. Model chạy bằng ONNX Runtime 
 | `tts.worker.ts` | Tải model và tạo giọng |
 | `vi.ts` | Đổi chữ tiếng Việt thành mã âm cho Bambu |
 | `clips.ts` | Lưu giọng đã tạo, tối đa 500 MB, bỏ bản cũ nhất. Bản tự thu luôn được giữ |
+| `import.ts`, `epub.ts` | Đọc tệp Word, phụ đề và sách |
 | `media.ts` | Lưu nhạc và ảnh |
 | `storage.ts` | Tìm bản tự thu không còn trong bài nào |
 | `timeline.ts` | Xếp các câu theo thời gian, dùng chung cho trình phát, tệp xuất, phụ đề và video |

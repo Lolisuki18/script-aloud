@@ -5,7 +5,8 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
 import { download } from "@/lib/download";
-import { t } from "@/lib/i18n";
+import { type Book, readBook } from "@/lib/epub";
+import { UserError, t } from "@/lib/i18n";
 import { readScriptFile } from "@/lib/import";
 import { KNOWN_ID, type Media, deleteMedia, loadMedia, saveMedia } from "@/lib/media";
 import { explain } from "@/lib/report";
@@ -14,6 +15,7 @@ import { EMPTY, type Work, deleteWork, loadKnown, loadShelf, loadWork, newId, ne
 import { fromHash, isShared, toHash } from "@/lib/share";
 import { useSpeech } from "@/lib/use-speech";
 import { BatchDialog } from "./batch-dialog";
+import { BookDialog } from "./book-dialog";
 import { Dialog } from "./dialog";
 import { Menu } from "./menu";
 import { Report } from "./report";
@@ -34,6 +36,7 @@ export function Workspace() {
   const [trash, setTrash] = useState<Trash | null>(null); // until the next one is deleted or the page closes
   const [isBatch, setIsBatch] = useState(false);
   const [isMeasuring, setIsMeasuring] = useState(false); // the storage in use
+  const [book, setBook] = useState<Book | null>(null); // whose chapters are being chosen
   const [isChoosing, setIsChoosing] = useState(false); // a sample
   const [round, setRound] = useState(0); // opens the script again when its files came from a backup
   const speech = useSpeech(); // kept here so changing scripts does not load the models again
@@ -49,10 +52,12 @@ export function Workspace() {
     say("");
   }
 
-  /** Adds scripts with their music and pictures, and opens the last one. A script that is already here is not added twice. */
-  async function add(works: Work[], { allowCopy = false, media = [] }: { allowCopy?: boolean; media?: Media[][] } = {}): Promise<boolean> {
+  /** Adds scripts with their music and pictures, and opens the last one. A script that is already here is not added twice.
+   *  The chapters of a book open at the first one, and none are kept if they do not all fit. */
+  async function add(works: Work[], { allowCopy = false, media = [], isBook = false }: { allowCopy?: boolean; media?: Media[][]; isBook?: boolean } = {}): Promise<boolean> {
     const titles = { ...shelf.titles };
     const known = new Map(Object.keys(titles).map((id) => [JSON.stringify(loadWork(id)), id]));
+    const added: string[] = [];
     let last = shelf.open;
     let isComplete = true;
     for (const [i, work] of works.entries()) {
@@ -63,13 +68,15 @@ export function Workspace() {
         for (const { slot, file } of media[i]) isComplete = (await saveMedia(last, slot, file)) && isComplete;
       if (same) continue;
       if (!saveWork(last, work)) {
-        setShelf((s) => ({ ...s, titles }));
-        say("", t("Trình duyệt không còn chỗ lưu. Hãy xóa bớt bài cũ rồi thử lại."));
+        if (isBook) added.forEach(deleteWork);
+        else setShelf((s) => ({ ...s, titles }));
+        say("", isBook ? t("Trình duyệt không đủ chỗ cho sách này. Hãy chọn ít chương hơn hoặc xóa bớt bài cũ.") : t("Trình duyệt không còn chỗ lưu. Hãy xóa bớt bài cũ rồi thử lại."));
         return false;
       }
       titles[last] = titleOf(work);
+      added.push(last);
     }
-    open(last, titles);
+    open(isBook ? added[0] : last, titles);
     if (media.length) setRound((n) => n + 1);
     if (!isComplete) say("", t("Trình duyệt không còn chỗ, nên thiếu một số nhạc và ảnh."));
     return isComplete;
@@ -96,10 +103,25 @@ export function Workspace() {
     say(t("Đã mở lại {n} bài từ bản sao lưu.", { n: works.length }), isComplete ? "" : t("Trình duyệt không còn chỗ, nên thiếu một số câu bạn tự thu hoặc nhân vật đã lưu."));
   }
 
+  async function openChapters({ title, chapters }: Book, chosen: number[]) {
+    setBook(null);
+    const digits = String(chapters.length).length;
+    // The number comes first, so the MP3 files sort like the book.
+    const nameOf = (i: number) => [`${String(i + 1).padStart(digits, "0")} ${chapters[i].title}`, title].filter(Boolean).join(" - ");
+    const works = chosen.map((i) => ({ ...EMPTY, name: nameOf(i), script: chapters[i].text, oneVoice: true }));
+    if (await add(works, { allowCopy: true, isBook: true })) say(t("Đã mở {n} chương. Để tải hết một lượt, bấm Thêm rồi Tải nhiều bài.", { n: works.length }));
+  }
+
   async function openFile(file: File | undefined) {
     if (!file) return;
     try {
       if (/\.zip$/i.test(file.name)) return await openBackup(file);
+      if (/\.epub$/i.test(file.name)) {
+        const found = await readBook(new Uint8Array(await file.arrayBuffer()));
+        if (!found.chapters.length) return say("", t("Tệp {name} không có chữ nào.", { name: file.name }));
+        say("");
+        return setBook(found);
+      }
       const script = (await readScriptFile(file)).trim();
       if (!script) return say("", t("Tệp {name} không có chữ nào.", { name: file.name }));
       const work = { ...EMPTY, name: file.name.replace(/\.\w+$/, ""), script };
@@ -107,8 +129,9 @@ export function Workspace() {
       const faces = (await loadMedia(KNOWN_ID)).filter(({ slot }) => Object.hasOwn(edits, slot.slice("face/".length)));
       await add([{ ...work, edits }], { allowCopy: true, media: [faces] });
     } catch (e) {
+      if (e instanceof UserError) return say("", e.message);
       const type = file.name.match(/\.\w+$/)?.[0] ?? "";
-      say("", explain(t("Không đọc được tệp {name}. Hãy dùng tệp .txt, .docx, .srt hoặc bản sao lưu .zip.", { name: file.name }), e, t("Không đọc được tệp {name}.", { name: type })));
+      say("", explain(t("Không đọc được tệp {name}. Hãy dùng tệp .txt, .docx, .srt, .epub hoặc bản sao lưu .zip.", { name: file.name }), e, t("Không đọc được tệp {name}.", { name: type })));
     }
   }
 
@@ -239,7 +262,7 @@ export function Workspace() {
           ref={picker}
           type="file"
           aria-label={t("Mở tệp")}
-          accept=".txt,.md,.srt,.docx,.zip"
+          accept=".txt,.md,.srt,.docx,.epub,.zip"
           className="hidden"
           onChange={(e) => {
             void openFile(e.target.files?.[0]);
@@ -275,6 +298,7 @@ export function Workspace() {
         onTitle={(title) => setShelf((s) => (s.titles[s.open] === title ? s : { ...s, titles: { ...s.titles, [s.open]: title } }))}
       />
       {isBatch && <BatchDialog titles={shelf.titles} speech={speech} onClose={() => setIsBatch(false)} />}
+      {book && <BookDialog book={book} onOpen={(chosen) => void openChapters(book, chosen)} onClose={() => setBook(null)} />}
       {isMeasuring && <StorageDialog trashed={trash?.work} onClose={() => setIsMeasuring(false)} />}
       {isChoosing && (
         <Dialog title={t("Bài mẫu")} onClose={() => setIsChoosing(false)}>
