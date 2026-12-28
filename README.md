@@ -1,62 +1,195 @@
+<div align="center">
+
+<img src="web/public/icon-192.png" alt="" width="88">
+
 # ScriptAloud
 
-Đọc kịch bản thành tiếng, ngay trong trình duyệt. Không cần server, kịch bản không rời khỏi máy người dùng.
+**Kịch bản của bạn, đọc thành tiếng.**<br>
+Mỗi nhân vật một giọng, chạy ngay trong trình duyệt, kịch bản không rời khỏi máy bạn.
 
-- Tiếng Việt: [Bambu Breeze](https://huggingface.co/Achilles822/bambu-breeze)
-- Tiếng Anh, Tây Ban Nha, Pháp, Ý, Bồ Đào Nha, Hindi: [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M)
+[![Giấy phép GPL-3.0](https://img.shields.io/badge/giấy_phép-GPL--3.0-ffe14d?labelColor=16212c)](LICENSE)
+![21 giọng, 7 ngôn ngữ](https://img.shields.io/badge/giọng-21_giọng,_7_ngôn_ngữ-8eecb0?labelColor=16212c)
+![Không cần server](https://img.shields.io/badge/server-không_cần-93d2ff?labelColor=16212c)
+[![Telegram](https://img.shields.io/badge/Telegram-LOLISUKI18-ff9ec4?labelColor=16212c)](https://t.me/LOLISUKI18)
 
-## Làm được gì
+[Tính năng](#tính-năng) · [Cách viết kịch bản](#cách-viết-kịch-bản) · [Chạy thử](#chạy-thử) · [Đưa lên Vercel](#đưa-lên-vercel) · [Giấy phép](#giấy-phép)
 
-- **Nhiều vai**: viết `Tên: lời thoại`, hoặc dán đoạn chat, truyện, kịch bản rồi bấm **Tự phân vai**.
-- **Một giọng**: dán đoạn văn bất kỳ, một giọng đọc hết.
-- Chỉnh từng câu bằng `[chậm]`, `[nhanh]`, `[to]`, `[nhỏ]`, `[nghỉ 2s]`. Hiệu lực tới hết dòng hoặc tới `[thường]`.
-- 12 hiệu ứng âm thanh, ví dụ `[tiếng: mưa]`. Âm thanh do ứng dụng tự tạo, không dùng bản thu của ai.
-- Âm thanh nền dưới lời đọc bằng `[nền: mưa]`, tới khi gặp `[nền: tắt]`.
-- Sắp xếp lại câu bằng kéo thả hoặc phím mũi tên.
-- Nhạc nền, ảnh nền, ảnh từng vai được lưu cùng bài. **Tập tiếp theo** mở bài mới với cùng giọng, nhạc và ảnh.
-- Khi có lỗi bất ngờ, nút **Báo lỗi qua Telegram** chép sẵn thông tin trình duyệt và lỗi, không kèm kịch bản.
-- **Bài mẫu** có sẵn 7 kịch bản: truyện kể, podcast, học ngoại ngữ, cổ tích, quảng cáo, chuyện ma, thư giãn.
-- Bài mẫu đầu tiên nghe được ngay. Ứng dụng hỏi trước khi tải bộ giọng lần đầu.
-- Bấm vào tên nhân vật trong kịch bản để đổi giọng ngay tại chỗ, nghe thử bằng câu mẫu hoặc câu của chính nhân vật.
-- Đổi tên nhân vật một lần cho cả bài, thêm câu thoại bằng một chạm, thẻ hiệu ứng có nền riêng. Xóa nhầm bài thì bấm **Hoàn tác**.
-- Tự thu giọng cho một vai bằng micro, các vai còn lại do máy đọc.
-- Cách đọc riêng cho tên và từ viết tắt, nhạc nền tự nhỏ khi có người nói.
-- Nghe ngay khi đang tạo, bấm vào câu bất kỳ để nghe từ đó.
-- Mở tệp `.txt`, `.docx`, `.srt`. Lưu nhiều bài và cả giọng đã tạo trong trình duyệt.
-- Sao lưu tất cả bài, bản tự thu, nhạc và ảnh thành một tệp `.zip`, chia sẻ bài bằng link (nội dung nằm trong link, không qua server).
-- Học ngoại ngữ: lặp câu, chừa thời gian nói theo, đọc chậm, viết `câu gốc // bản dịch` để hiện song ngữ.
-- Xuất MP3, WAV, phụ đề SRT, video MP4 dọc hoặc ngang (ba kiểu chữ, ảnh nền, ảnh từng vai), riêng từng vai, riêng từng chương.
-- Giao diện tiếng Việt (`/`) và tiếng Anh (`/en`).
-- Nền sáng/tối, phím tắt, cài như ứng dụng và dùng khi mất mạng.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/studio-dark.jpg">
+  <img src="docs/studio-light.jpg" alt="Trang soạn kịch bản: lời thoại của Lan, Nam và John được tô màu theo vai, bên phải là giọng, tốc độ và âm lượng từng vai" width="860">
+</picture>
+
+<sub>Turn scripts and plain text into voices, right in your browser. The interface is also available in English at <code>/en</code>.</sub>
+
+</div>
+
+## Tính năng
+
+### Phân vai và giọng đọc
+
+- **Nhiều vai hoặc một giọng.** Dán đoạn chat, truyện, kịch bản rồi bấm **Tự phân vai**, hoặc để một giọng đọc hết bài viết.
+- **Giọng, tốc độ, âm lượng riêng cho từng vai.** Bấm vào tên nhân vật trong kịch bản để đổi giọng và nghe thử ngay tại chỗ.
+- **Tự thu giọng** cho một vai bằng micro, các vai còn lại do máy đọc.
+- **Lưu nhân vật** một lần với giọng, tốc độ, âm lượng và ảnh. Bài mới có tên đó thì tự nhận.
+- **Cách đọc riêng** cho tên và từ viết tắt.
+
+### Âm thanh
+
+- **12 hiệu ứng** và âm thanh nền dưới lời đọc, do ứng dụng tự tạo, không dùng bản thu của ai.
+- **Nhạc nền** tự nhỏ lại khi có người nói.
+- **Nghe ngay khi đang tạo**, bấm vào câu bất kỳ để nghe từ đó.
+
+### Xuất tệp
+
+| Định dạng | Dùng để |
+| --- | --- |
+| **MP3, WAV** | Nghe, đăng podcast, dựng tiếp |
+| **MP4 dọc, ngang** | TikTok, Reels, Shorts, YouTube. Có ba kiểu chữ, ảnh nền, ảnh từng vai |
+| **SRT** | Phụ đề cho phần mềm dựng video |
+| **Từng vai, từng chương** | Mỗi vai hoặc mỗi chương một tệp MP3 |
+| **Nhiều bài một lượt** | Mỗi bài một tệp MP3, gói trong một tệp zip |
+
+### Làm việc với nhiều bài
+
+- **7 bài mẫu**: truyện kể, podcast, học ngoại ngữ, cổ tích, quảng cáo, chuyện ma, thư giãn.
+- **Tập tiếp theo** mở bài mới với cùng giọng, nhạc và ảnh.
+- **Mở tệp** `.txt`, `.docx`, `.srt`.
+- **Tự lưu** trong trình duyệt. Xóa nhầm bài thì bấm **Hoàn tác**.
+- **Sao lưu** tất cả thành một tệp zip, hoặc **chia sẻ** một bài bằng link. Nội dung nằm trong link, không qua server.
+
+### Học ngoại ngữ và tiện ích
+
+- Lặp câu, chừa thời gian nói theo, đọc chậm, hiện song ngữ.
+- Nền sáng và tối, giao diện tiếng Việt (`/`) và tiếng Anh (`/en`).
+- Cài như ứng dụng và dùng được khi mất mạng.
+
+## Cách viết kịch bản
+
+```text
+Quán cà phê nhỏ, 7 giờ tối. [nền: mưa]
+
+Lan: [to] Anh đến muộn 15 phút rồi đấy nhé!
+Nam: Anh xin lỗi. [nghỉ 1s] Em gọi gì chưa? [tiếng: chuông cửa]
+John: Excuse me, is this seat taken? // Xin lỗi, chỗ này có ai ngồi chưa?
+```
+
+| Viết | Kết quả |
+| --- | --- |
+| `Tên: lời thoại` | Câu của một vai. Dòng không có tên do người kể đọc |
+| `[chậm]` `[nhanh]` `[to]` `[nhỏ]` | Đổi cách đọc tới hết dòng, hoặc tới `[thường]` |
+| `[nghỉ 2s]` | Dừng 2 giây |
+| `[tiếng: gõ cửa]` | Chèn một hiệu ứng âm thanh |
+| `[nền: mưa]` | Âm thanh nền, tới khi gặp `[nền: tắt]` |
+| `câu gốc // bản dịch` | Hiện song ngữ |
+| `# Tên chương` hoặc `Chương 1` | Bắt đầu một chương |
+
+Nút **Chèn** có sẵn các thẻ này, không cần nhớ.
+
+<details>
+<summary><b>Phím tắt</b></summary>
+
+| Phím | Việc |
+| --- | --- |
+| <kbd>Space</kbd> | Nghe hoặc dừng |
+| <kbd>←</kbd> <kbd>→</kbd> | Câu trước, câu sau |
+| <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Nghe từ câu đang đặt con trỏ |
+
+</details>
+
+## Giọng đọc
+
+| Ngôn ngữ | Số giọng | Model |
+| --- | :---: | --- |
+| Tiếng Việt (Bắc, Nam) | 6 | [Bambu Breeze](https://huggingface.co/Achilles822/bambu-breeze) |
+| Tiếng Anh (Anh, Mỹ) | 6 | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) |
+| Tây Ban Nha, Ý, Bồ Đào Nha, Hindi | 2 mỗi tiếng | Kokoro-82M |
+| Pháp | 1 | Kokoro-82M |
+
+Bài mẫu đầu tiên nghe được ngay. Lần đầu tạo giọng mới, ứng dụng hỏi trước rồi tải model về trình duyệt:
+khoảng 325 MB cho tiếng Việt, 92 đến 110 MB cho các tiếng khác. Những lần sau không phải tải lại.
+
+## Riêng tư
+
+- Giọng được tạo ngay trên máy bạn. Không có server nào nhận kịch bản, bản thu, nhạc hay ảnh.
+- Model được tải từ Hugging Face.
+- Nút **Báo lỗi qua Telegram** chỉ kèm thông tin trình duyệt và lỗi, không kèm kịch bản.
 
 ## Chạy thử
 
+Cần [Node.js](https://nodejs.org) 22.18 trở lên. Mọi lệnh chạy trong thư mục `web`.
+
 ```sh
-cd web
+git clone https://github.com/Lolisuki18/script-aloud.git
+cd script-aloud/web
 npm install
 npm run dev
+```
+
+Mở <http://localhost:3000>. Trước khi gửi thay đổi:
+
+```sh
 npm test
+npm run lint
+npm run build
 ```
 
 ## Đưa lên Vercel
 
-Import repo và đặt **Root Directory** là `web`. Không cần biến môi trường.
-Sơ đồ trang (`/sitemap.xml`) và ảnh xem trước tự lấy tên miền chính của dự án trên Vercel.
+1. Import repo vào Vercel.
+2. Đặt **Root Directory** là `web`.
+3. Bấm **Deploy**. Không cần biến môi trường.
+
+Sơ đồ trang (`/sitemap.xml`) và ảnh xem trước tự lấy tên miền chính của dự án.
 
 ## Cách hoạt động
 
-- `web/lib/script.ts` tách kịch bản thành câu và vai.
-- `web/lib/casting.ts` tự phân vai, đoán ngôn ngữ và giọng nam/nữ.
-- `web/lib/timeline.ts` xếp các câu theo thời gian. Trình phát, tệp xuất, phụ đề và video đều dùng chung.
-- `web/lib/engine.ts` phát từng câu ngay khi có. `web/lib/clips.ts` lưu giọng đã tạo (tối đa 500 MB, bỏ bản cũ nhất).
-- `web/lib/video.ts` vẽ và ghép video bằng WebCodecs.
-- `web/lib/sounds.ts` tạo hiệu ứng âm thanh. `web/lib/share.ts` và `web/lib/backup.ts` lo link chia sẻ và bản sao lưu.
-- `web/lib/en.ts` là bản dịch giao diện. Trong code viết tiếng Việt qua `t("…")`, kiểm thử sẽ báo nếu thiếu bản tiếng Anh.
-- `web/lib/vi.ts` đổi chữ tiếng Việt thành mã âm cho Bambu.
-- `web/lib/tts.worker.ts` tải model từ Hugging Face và chạy bằng WebAssembly.
+```mermaid
+flowchart LR
+  A[Kịch bản] --> B[Tách câu và vai]
+  B --> C[Tạo giọng từng câu<br>WebAssembly]
+  C --> D[Xếp theo thời gian]
+  D --> E[Trình phát]
+  D --> F[MP3, WAV, SRT, MP4]
+```
+
+Viết bằng Next.js, React và Tailwind CSS. Model chạy bằng ONNX Runtime Web trong một Web Worker.
+
+<details>
+<summary><b>Các tệp chính trong <code>web/lib</code></b></summary>
+
+| Tệp | Việc |
+| --- | --- |
+| `script.ts` | Tách kịch bản thành câu và vai |
+| `casting.ts` | Tự phân vai, đoán ngôn ngữ và giọng nam/nữ |
+| `saved.ts` | Lưu bài và nhân vật dùng chung |
+| `requests.ts` | Tính xem mỗi câu cần tạo gì |
+| `tts.worker.ts` | Tải model và tạo giọng |
+| `vi.ts` | Đổi chữ tiếng Việt thành mã âm cho Bambu |
+| `clips.ts` | Lưu giọng đã tạo, tối đa 500 MB, bỏ bản cũ nhất. Bản tự thu luôn được giữ |
+| `media.ts` | Lưu nhạc và ảnh |
+| `timeline.ts` | Xếp các câu theo thời gian, dùng chung cho trình phát, tệp xuất, phụ đề và video |
+| `engine.ts` | Phát từng câu ngay khi có |
+| `sounds.ts` | Tạo hiệu ứng âm thanh |
+| `video.ts` | Vẽ và ghép video bằng WebCodecs |
+| `batch.ts` | Tạo nhiều bài một lượt |
+| `share.ts`, `backup.ts` | Link chia sẻ và bản sao lưu |
+| `en.ts` | Bản dịch giao diện |
+
+</details>
+
+<details>
+<summary><b>Khi sửa code</b></summary>
+
+- Giao diện viết tiếng Việt qua `t("…")`, bản tiếng Anh nằm trong `web/lib/en.ts`. Kiểm thử sẽ báo nếu thiếu.
 - `web/public/samples` là câu nghe thử của từng giọng, thu từ chính ứng dụng. Thêm giọng mới thì thêm tệp cùng tên.
-- `web/public/demo` là các câu của bài mẫu đầu tiên, tạo sẵn từ chính ứng dụng. Đổi bài mẫu thì phải tạo lại, kiểm thử sẽ báo tệp nào thiếu.
+- `web/public/demo` là các câu của bài mẫu đầu tiên. Đổi bài mẫu thì phải tạo lại, kiểm thử sẽ báo tệp nào thiếu.
 - `tools/build_vi_table.py` tạo lại `vi-syllables.json`, `vocab.json` và các tệp giọng Việt trong `web/public`.
+
+</details>
+
+## Liên hệ
+
+Góp ý hoặc báo lỗi: [Telegram @LOLISUKI18](https://t.me/LOLISUKI18) hoặc [GitHub Issues](https://github.com/Lolisuki18/script-aloud/issues).
 
 ## Giấy phép
 
@@ -66,9 +199,13 @@ ScriptAloud là phần mềm mã nguồn mở theo [GPL-3.0](LICENSE) hoặc b�
 kinh doanh. Nếu phát hành bản đã sửa, kể cả đưa lên một trang web, bạn phải công khai mã nguồn theo cùng giấy phép.
 Phần mềm không kèm bảo hành.
 
-Âm thanh, phụ đề và video bạn tạo ra không bị GPL ràng buộc.
+> [!NOTE]
+> Âm thanh, phụ đề và video bạn tạo ra không bị GPL ràng buộc.
 
-ScriptAloud dùng GPL vì có `espeak-ng` bên trong. Các thành phần của bên khác giữ giấy phép riêng:
+<details>
+<summary><b>Thành phần của bên khác</b></summary>
+
+ScriptAloud dùng GPL vì có `espeak-ng` bên trong. Các thành phần khác giữ giấy phép riêng:
 
 | Thành phần | Dùng để | Giấy phép |
 | --- | --- | --- |
@@ -80,3 +217,5 @@ ScriptAloud dùng GPL vì có `espeak-ng` bên trong. Các thành phần của b
 | [mediabunny](https://www.npmjs.com/package/mediabunny) | Xuất video | MPL-2.0 |
 | [onnxruntime-web](https://www.npmjs.com/package/onnxruntime-web), Next.js, React | Chạy model, giao diện | MIT |
 | [lucide-react](https://www.npmjs.com/package/lucide-react) | Icon | ISC |
+
+</details>
