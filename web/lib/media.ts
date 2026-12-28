@@ -61,6 +61,15 @@ export const copyMedia = (from: string, to: string, slot: Slot) =>
 
 export const deleteMedia = (id: string) => write((store) => store.delete(allOf(id)));
 
+/** The size of the files of every script. Throws if storage is blocked. */
+export async function mediaBytes(): Promise<number> {
+  const request: IDBRequest<File[]> = (await open()).transaction(STORE).objectStore(STORE).getAll();
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result.reduce((n, file) => n + file.size, 0));
+    request.onerror = () => reject(request.error);
+  });
+}
+
 export async function loadMedia(id: string): Promise<Media[]> {
   try {
     const store = (await open()).transaction(STORE).objectStore(STORE);

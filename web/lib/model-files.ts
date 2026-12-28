@@ -17,6 +17,22 @@ async function isSaved(url: string): Promise<boolean> {
   return !!(await handle?.getFile())?.size;
 }
 
+/** Everything in the folder, so models of older versions count too. */
+async function savedFiles(): Promise<{ name: string; size: number }[]> {
+  const folder = await openFolder();
+  const files = [];
+  for await (const handle of folder?.values() ?? []) if (handle instanceof FileSystemFileHandle) files.push({ name: handle.name, size: (await handle.getFile()).size });
+  return files;
+}
+
+export const modelBytes = async () => (await savedFiles()).reduce((n, f) => n + f.size, 0);
+
+/** Voices that are already loaded keep working until the page closes. */
+export async function deleteModels(): Promise<void> {
+  const folder = await openFolder();
+  for (const { name } of await savedFiles()) await folder?.removeEntry(name);
+}
+
 /** What these voices still have to download, in MB. */
 export async function missingModels(voices: string[]): Promise<{ id: string; size: number }[]> {
   const isVietnamese = (voice: string) => voice.startsWith("vi_");

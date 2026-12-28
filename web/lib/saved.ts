@@ -143,6 +143,13 @@ export function renameRole(work: Work, from: string, to: string): Work | null {
   return { ...work, script, edits: { ...others, [to]: role } };
 }
 
+/** Oldest first. Throws if storage is blocked. */
+export const savedIds = () =>
+  Object.keys(localStorage)
+    .filter((k) => k.startsWith(PREFIX))
+    .map((k) => k.slice(PREFIX.length))
+    .sort((a, b) => Number(a) - Number(b));
+
 export function loadWork(id: string): Work {
   try {
     return cleanWork(JSON.parse(localStorage.getItem(PREFIX + id) ?? "{}"));
@@ -171,10 +178,7 @@ export function loadShelf(first: Work): { titles: Record<string, string>; open: 
       localStorage.setItem(`${PREFIX}0`, old);
       localStorage.removeItem(FIRST_VERSION);
     }
-    ids = Object.keys(localStorage)
-      .filter((k) => k.startsWith(PREFIX))
-      .map((k) => k.slice(PREFIX.length))
-      .sort((a, b) => Number(a) - Number(b));
+    ids = savedIds();
     open = localStorage.getItem(OPEN);
   } catch {
     // Storage is blocked. The app works the same without it.

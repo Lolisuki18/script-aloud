@@ -16,6 +16,7 @@ import { fromHash, toHash } from "./share.ts";
 import { loopOf, makeSound } from "./sounds.ts";
 import { type Study, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
 import { planOf } from "./requests.ts";
+import { lineOf, unusedRecordings } from "./storage.ts";
 import { crc32, numberTwins, unzip, zip } from "./zip.ts";
 import { encodeVi, normalizeVi, readInteger } from "./vi.ts";
 
@@ -413,6 +414,16 @@ test("kept characters join a script when their name is new there", () => {
   assert.deepEqual(recognise(write("Lan: Chào."), write("Lan: Chào em."), known), {}); // was there before
   assert.deepEqual(recognise(EMPTY, write("Lan: Chào.", { Lan: { speed: 1 } }), known), {}); // has settings
   assert.deepEqual(recognise(EMPTY, { ...write("Lan: Chào."), oneVoice: true }, known), {});
+});
+
+test("only recordings of lines that are in no script can be cleared", () => {
+  const key = (speaker: string, text: string) => micKey({ speaker, text });
+  const kept = [key("Lan", "Chào."), key("Nam", "Ừ."), key(NARRATOR, "Nam: Ừ.")];
+  const gone = [key("Lan", "Câu đã sửa."), key("Hoa", "Chào.")];
+  // Lan has a voice from the app here, and Nam is in a script read by one voice.
+  const works = [{ ...EMPTY, script: "Lan: [to] Chào." }, { ...EMPTY, script: "Nam: Ừ.", oneVoice: true }];
+  assert.deepEqual([...unusedRecordings([...kept, ...gone], works)], gone);
+  assert.deepEqual(lineOf(gone[0]), { speaker: "Lan", text: "Câu đã sửa." });
 });
 
 test("files with the same name get a number", () => {
