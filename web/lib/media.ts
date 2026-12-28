@@ -6,6 +6,9 @@ export type Slot = "music" | "image" | `face/${string}`;
 export type Media = { slot: Slot; file: File };
 export const isSlot = (x: unknown): x is Slot => typeof x === "string" && /^(music|image|face\/.+)$/.test(x);
 
+/** Holds the pictures of characters that are kept for every script, in place of the id of a script. */
+export const KNOWN_ID = "cast";
+
 let opening: Promise<IDBDatabase> | undefined;
 const open = () =>
   (opening ??= new Promise((resolve, reject) => {
@@ -47,6 +50,13 @@ export const moveMedia = (id: string, from: Slot, to: Slot) =>
       store.put(found.result, `${id}/${to}`);
       store.delete(`${id}/${from}`);
     };
+  });
+
+/** Makes the slot the same in both, so it is emptied if there is nothing to copy. */
+export const copyMedia = (from: string, to: string, slot: Slot) =>
+  write((store) => {
+    const found = store.get(`${from}/${slot}`);
+    found.onsuccess = () => (found.result ? store.put(found.result, `${to}/${slot}`) : store.delete(`${to}/${slot}`));
   });
 
 export const deleteMedia = (id: string) => write((store) => store.delete(allOf(id)));

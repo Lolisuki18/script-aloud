@@ -4,7 +4,7 @@ import { type Cue, MIC, NARRATOR, VOICES, nameIn, parseScript } from "./script.t
 import type { Study } from "./timeline.ts";
 import type { Look } from "./video.ts";
 
-export type Role = { voice: string; speed: number };
+export type Role = { voice: string; speed: number; volume: number };
 export type Work = {
   /** Empty until the user names it. Then the first line of the script is shown. */
   name: string;
@@ -41,24 +41,25 @@ export const titleOf = (work: Pick<Work, "name" | "script">) =>
 
 export const REPEATS = [1, 2, 3, 5];
 
+const object = (x: unknown) => (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
+const text = (x: unknown) => (typeof x === "string" ? x : "");
+const between = (x: unknown, low: number, high: number): x is number => typeof x === "number" && x >= low && x <= high;
+
+function cleanRole(raw: unknown): Partial<Role> {
+  const { voice, speed, volume } = object(raw);
+  const known = [MIC, ...VOICES.map((v) => v.id)].find((id) => id === voice); // or a voice we no longer offer
+  return { ...(known && { voice: known }), ...(between(speed, 0.7, 1.4) && { speed }), ...(between(volume, 0.3, 2) && { volume }) };
+}
+
 /** Work from storage, a link or a backup. Anything that is missing or makes no sense becomes the default. */
 export function cleanWork(raw: unknown): Work {
-  const object = (x: unknown) => (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
-  const text = (x: unknown) => (typeof x === "string" ? x : "");
-  const between = (x: unknown, low: number, high: number): x is number => typeof x === "number" && x >= low && x <= high;
   const { name, script, oneVoice, edits, readings, gap, study, volume, videoStyle } = object(raw);
   const { repeat, shadow, slow } = object(study);
   return {
     name: text(name),
     script: text(script),
     oneVoice: oneVoice === true,
-    edits: Object.fromEntries(
-      Object.entries(object(edits)).map(([speaker, role]) => {
-        const { voice, speed } = object(role);
-        const known = [MIC, ...VOICES.map((v) => v.id)].find((id) => id === voice); // or a voice we no longer offer
-        return [speaker, { ...(known && { voice: known }), ...(between(speed, 0.7, 1.4) && { speed }) }];
-      }),
-    ),
+    edits: Object.fromEntries(Object.entries(object(edits)).map(([speaker, role]) => [speaker, cleanRole(role)])),
     readings: text(readings),
     gap: between(gap, 0, 2) ? gap : EMPTY.gap,
     study: { repeat: REPEATS.find((n) => n === repeat) ?? 1, shadow: shadow === true, slow: slow === true },
@@ -67,10 +68,57 @@ export function cleanWork(raw: unknown): Work {
   };
 }
 
-/** The voice and speed of everyone who speaks. */
+/** A character kept for every script. `face` tells their picture from another one, and is empty without a picture. */
+export type Known = Role & { face: string };
+const KNOWN = "script-aloud-cast";
+
+export const cleanKnown = (raw: unknown): Record<string, Known> =>
+  Object.fromEntries(
+    Object.entries(object(raw)).flatMap(([name, role]) => {
+      const { voice, speed = 1, volume = 1 } = cleanRole(role);
+      return voice ? [[name, { voice, speed, volume, face: text(object(role).face) }]] : [];
+    }),
+  );
+
+export function loadKnown(): Record<string, Known> {
+  try {
+    return cleanKnown(JSON.parse(localStorage.getItem(KNOWN) ?? "{}"));
+  } catch {
+    return {};
+  }
+}
+
+/** Keeps one character, or forgets them with null. Returns everyone who is kept now, or null if the browser refused. */
+export function saveKnown(name: string, role: Known | null): Record<string, Known> | null {
+  const all = loadKnown(); // another tab may have added someone
+  if (role) all[name] = role;
+  else delete all[name];
+  try {
+    localStorage.setItem(KNOWN, JSON.stringify(all));
+    return all;
+  } catch {
+    return null;
+  }
+}
+
+/** Kept characters who are new in the script and have no settings there. Scripts written before someone was kept stay as they are. */
+export function recognise(before: Work, after: Work, known: Record<string, Known>): Record<string, Role> {
+  if (!Object.keys(known).length) return {};
+  const speakers = (work: Work) => new Set(parseScript(work.script, work.oneVoice).flatMap((c) => (c.sound ? [] : c.speaker)));
+  const old = speakers(before);
+  const isNew = (name: string) => !old.has(name) && !after.edits[name] && Object.hasOwn(known, name);
+  return Object.fromEntries(
+    [...speakers(after)].filter(isNew).map((name) => {
+      const { voice, speed, volume } = known[name];
+      return [name, { voice, speed, volume }];
+    }),
+  );
+}
+
+/** The voice, speed and volume of everyone who speaks. */
 export function castOf(cues: Cue[], edits: Work["edits"]): Record<string, Role> {
   const defaults = defaultCast(cues.filter((c) => !c.sound), VOICES);
-  return Object.fromEntries(Object.entries(defaults).map(([speaker, voice]) => [speaker, { voice, speed: 1, ...edits[speaker] }]));
+  return Object.fromEntries(Object.entries(defaults).map(([speaker, voice]) => [speaker, { voice, speed: 1, volume: 1, ...edits[speaker] }]));
 }
 
 /** An empty script with the same settings. Default voices are written down, so everyone keeps theirs. */

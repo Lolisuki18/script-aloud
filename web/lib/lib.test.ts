@@ -11,11 +11,12 @@ import { setLang } from "./i18n.ts";
 import { firstScript, samples } from "./samples.ts";
 import { decodeText, srtToText } from "./import.ts";
 import { explain, isUnexpected, reportOf } from "./report.ts";
-import { EMPTY, type Work, castOf, cleanWork, nextEpisode, renameRole, titleOf } from "./saved.ts";
+import { EMPTY, type Work, castOf, cleanKnown, cleanWork, nextEpisode, recognise, renameRole, titleOf } from "./saved.ts";
 import { fromHash, toHash } from "./share.ts";
 import { loopOf, makeSound } from "./sounds.ts";
 import { type Study, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
-import { crc32, unzip, zip } from "./zip.ts";
+import { planOf } from "./requests.ts";
+import { crc32, numberTwins, unzip, zip } from "./zip.ts";
 import { encodeVi, normalizeVi, readInteger } from "./vi.ts";
 
 const json = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
@@ -343,13 +344,15 @@ test("shares a script in a link", async () => {
 test("backs up scripts with the user's recordings", async () => {
   const clip = Float32Array.from([0, 0.5, -0.5]);
   const asked: string[] = [];
+  const hero = { voice: "vi_nu1_bac", speed: 1.1, volume: 0.8, face: "lan.png 5" };
   const face = { slot: "face/Lan" as const, file: new File(["ảnh"], "lan.png", { type: "image/png" }) };
-  const file = await makeBackup([mine, EMPTY], async (key) => (asked.push(key), clip), [[], [face]]);
+  const file = await makeBackup([mine, EMPTY], async (key) => (asked.push(key), clip), [[], [face]], { Lan: hero }, [face]);
   assert.deepEqual(asked, [micKey({ speaker: "Lan", text: "Một." })]);
-  const { works, clips, media } = await readBackup(new Uint8Array(await file.arrayBuffer()));
+  const { works, clips, media, known, knownMedia } = await readBackup(new Uint8Array(await file.arrayBuffer()));
   assert.deepEqual(works, [cleanWork(mine), EMPTY]);
   assert.deepEqual([media[0], media[1][0].slot, media[1][0].file.name, media[1][0].file.type], [[], "face/Lan", "lan.png", "image/png"]);
   assert.equal(await media[1][0].file.text(), "ảnh");
+  assert.deepEqual([known, media.length, knownMedia.length, knownMedia[0].slot], [{ Lan: hero }, 2, 1, "face/Lan"]);
   assert.equal(clips[0][0], asked[0]);
   assert.ok(clips[0][1].every((x, i) => Math.abs(x - clip[i]) < 1e-4));
 });
@@ -392,6 +395,28 @@ test("only tags that work stand out", () => {
   const text = "Lan: [to] Ôi [tiếng: mưa] [tiếng: mèo] [nghỉ 1s]";
   assert.deepEqual(splitTags(text).filter((p) => p.isTag).map((p) => p.text), ["[to]", "[tiếng: mưa]", "[nghỉ 1s]"]);
   assert.equal(splitTags(text).map((p) => p.text).join(""), text);
+});
+
+test("a role has its own volume, and its sound effects do not", () => {
+  const work = { ...EMPTY, script: "Lan: Chào. [tiếng: mưa]\nLan: [to] Này!\nNam: Ừ.", edits: { Lan: { volume: 0.5 } } };
+  const { cues, cast, keys } = planOf(work);
+  assert.deepEqual(buildSteps(cues, keys, {}, 0, work.study, cast).map((s) => s.volume), [0.5, undefined, 0.85, 1]);
+  assert.deepEqual(cleanWork({ edits: { Lan: { volume: 0.5 }, Nam: { volume: 9 } } }).edits, { Lan: { volume: 0.5 }, Nam: {} });
+});
+
+test("kept characters join a script when their name is new there", () => {
+  const known = cleanKnown({ Lan: { voice: "vi_nu1_bac", speed: 1.2, face: "a.png 5" }, Nam: { voice: "gone" }, Mai: { voice: "vi_nu6_nam" } });
+  assert.deepEqual(Object.keys(known), ["Lan", "Mai"]);
+  const lan = { voice: "vi_nu1_bac", speed: 1.2, volume: 1 };
+  const write = (script: string, edits = {}) => ({ ...EMPTY, script, edits });
+  assert.deepEqual(recognise(EMPTY, write("Lan: Chào.\nHoa: Ừ."), known), { Lan: lan });
+  assert.deepEqual(recognise(write("Lan: Chào."), write("Lan: Chào em."), known), {}); // was there before
+  assert.deepEqual(recognise(EMPTY, write("Lan: Chào.", { Lan: { speed: 1 } }), known), {}); // has settings
+  assert.deepEqual(recognise(EMPTY, { ...write("Lan: Chào."), oneVoice: true }, known), {});
+});
+
+test("files with the same name get a number", () => {
+  assert.deepEqual(numberTwins(["Tập", "tập", "Tập (2)", "Khác"]), ["Tập", "tập (2)", "Tập (2) (2)", "Khác"]);
 });
 
 test("reports say what failed, never what the script says", () => {
