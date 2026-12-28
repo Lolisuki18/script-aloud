@@ -1,6 +1,6 @@
 import { LoaderCircle, Pause, Play } from "lucide-react";
-import { type ReactNode, type Ref, useEffect, useImperativeHandle, useMemo, useState } from "react";
-import { SAMPLE_RATE } from "@/lib/audio";
+import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useMemo, useState } from "react";
+import { SAMPLE_RATE, type Tags } from "@/lib/audio";
 import { Engine, type Mode } from "@/lib/engine";
 import { t } from "@/lib/i18n";
 import type { Cue } from "@/lib/script";
@@ -27,6 +27,8 @@ function peaksOf(clip: Float32Array): Float32Array {
 
 export function Player(props: {
   ref: Ref<PlayerHandle>;
+  /** Shown on the lock screen. */
+  tags: Tags;
   steps: Step[];
   clips: Clips;
   cues: Cue[];
@@ -40,14 +42,14 @@ export function Player(props: {
   onTime(cue: number, ratio: number): void;
   children: ReactNode;
 }) {
-  const { ref, steps, clips, cues, colors, music, volume, isRecording, onNeed, onTime, children } = props;
+  const { ref, tags, steps, clips, cues, colors, music, volume, isRecording, onNeed, onTime, children } = props;
   const [engine] = useState(() => new Engine());
   const [mode, setMode] = useState<Mode>("idle");
   const [time, setTime] = useState(0);
   const duration = durationOf(steps);
 
   useEffect(() => {
-    engine.onMode = setMode; // eslint-disable-line react-hooks/immutability -- the engine lives outside React
+    engine.onMode = setMode;
     return () => engine.close();
   }, [engine]);
   useEffect(() => engine.update({ steps, clips, music, volume }), [engine, steps, clips, music, volume]);
@@ -80,16 +82,49 @@ export function Player(props: {
     engine.seek(to);
     if (engine.mode === "waiting") onNeed(steps[engine.step].cue);
     setTime(engine.time);
+    showPosition();
+  }
+  function skip(by: number) {
+    const step = steps[Math.min(steps.length - 1, Math.max(0, engine.step + by))];
+    if (step) seek(step.start - step.gap);
   }
 
   useImperativeHandle(ref, () => ({
     toggle,
     playCue: (cue) => play(Math.max(0, steps.findIndex((s) => s.cue === cue)), 0),
-    skip: (by) => {
-      const step = steps[Math.min(steps.length - 1, Math.max(0, engine.step + by))];
-      if (step) seek(step.start - step.gap);
-    },
+    skip,
   }));
+
+  // The buttons on the lock screen, the keyboard and headphones.
+  function showPosition() {
+    navigator.mediaSession?.setPositionState({ duration, position: Math.min(engine.time, duration) });
+  }
+  const onButton = useEffectEvent(({ action, seekTime }: MediaSessionActionDetails) => {
+    if (action === "previoustrack") skip(-1);
+    else if (action === "nexttrack") skip(1);
+    else if (action === "seekto") seek(seekTime ?? 0);
+    else if ((action === "play") === (mode === "idle")) toggle();
+  });
+  useEffect(() => {
+    const session = navigator.mediaSession;
+    if (!session) return;
+    const actions = ["play", "pause", "previoustrack", "nexttrack", "seekto"] as const;
+    for (const action of actions) session.setActionHandler(action, (details) => onButton(details));
+    return () => {
+      for (const action of actions) session.setActionHandler(action, null);
+      session.metadata = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (!navigator.mediaSession) return;
+    const artwork = [{ src: "/icon-512.png", sizes: "512x512", type: "image/png" }];
+    navigator.mediaSession.metadata = new MediaMetadata({ title: tags.title, album: tags.album, artist: "ScriptAloud", artwork });
+  }, [tags.title, tags.album]);
+  const onPlayback = useEffectEvent(showPosition);
+  useEffect(() => {
+    if (navigator.mediaSession) navigator.mediaSession.playbackState = mode === "idle" ? "paused" : "playing";
+    onPlayback();
+  }, [mode, duration]);
 
   const bars = useMemo(() => {
     const size = duration / BARS;

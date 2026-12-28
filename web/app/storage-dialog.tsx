@@ -9,22 +9,23 @@ import { type Work, loadWork, savedIds } from "@/lib/saved";
 import { lineOf, unusedRecordings } from "@/lib/storage";
 import { Dialog } from "./dialog";
 
+type Trashed = { work: Work }[] | undefined;
 type Usage = { models: number; made: ClipInfo[]; mine: ClipInfo[]; unused: ClipInfo[]; media: number };
 
 const sizeOf = (bytes: number) => `${(bytes && Math.max(0.1, bytes / 1e6)).toLocaleString(uiLang(), { maximumFractionDigits: bytes < 10e6 ? 1 : 0 })} MB`;
 const sum = (clips: ClipInfo[]) => clips.reduce((n, c) => n + c.bytes, 0);
 
 /** Read again before anything is deleted, because another tab may have added a script. */
-async function measure(trashed: Work | undefined): Promise<Usage> {
+async function measure(trashed: Trashed): Promise<Usage> {
   const [models, clips, media] = await Promise.all([modelBytes(), listClips(), mediaBytes()]);
-  const works = [...savedIds().map(loadWork), ...(trashed ? [trashed] : [])];
+  const works = [...savedIds().map(loadWork), ...(trashed ?? []).map((g) => g.work)];
   const mine = clips.filter((c) => c.isPrecious);
   const unused = unusedRecordings(mine.map((c) => c.key), works);
   return { models, media, made: clips.filter((c) => !c.isPrecious), mine, unused: mine.filter((c) => unused.has(c.key)) };
 }
 
-/** Shows what the app keeps in this browser. `trashed` is a deleted script that can still be brought back. */
-export function StorageDialog({ trashed, onClose }: { trashed?: Work; onClose(): void }) {
+/** Shows what the app keeps in this browser. `trashed` are deleted scripts that can still be brought back. */
+export function StorageDialog({ trashed, onClose }: { trashed: Trashed; onClose(): void }) {
   const [usage, setUsage] = useState<Usage | null>(null);
   const [error, setError] = useState("");
   const refresh = useCallback(

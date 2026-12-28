@@ -179,10 +179,23 @@ export const breathe = () =>
     port2.postMessage(null);
   });
 
-export async function encodeMp3(audio: Float32Array): Promise<Blob> {
+export type Tags = { title: string; album?: string; track?: number };
+
+/** What a music app shows, written as ID3 2.3, the version that every player reads. */
+export function id3({ title, album, track }: Tags): Uint8Array<ArrayBuffer> {
+  const frames = Object.entries({ TIT2: title, TALB: album, TRCK: track }).flatMap(([id, value]) => {
+    if (!value) return [];
+    const text = [1, 0xff, 0xfe, ...`${value}`.split("").flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])]; // UTF-16
+    return [...new TextEncoder().encode(id), 0, 0, text.length >> 8, text.length & 255, 0, 0, ...text];
+  });
+  const size = [21, 14, 7, 0].map((shift) => (frames.length >> shift) & 127);
+  return new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, ...size, ...frames]);
+}
+
+export async function encodeMp3(audio: Float32Array, tags: Tags): Promise<Blob> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const encoder = new Mp3Encoder(1, SAMPLE_RATE, 96);
-  const chunks: BlobPart[] = [];
+  const chunks: BlobPart[] = [id3(tags)];
   for (let i = 0; i < audio.length; i += 1152 * 200) {
     // Converted in pieces: a second copy of an hour of sound would take 170 MB.
     chunks.push(new Uint8Array(encoder.encodeBuffer(toPcm16(audio.subarray(i, i + 1152 * 200)))));

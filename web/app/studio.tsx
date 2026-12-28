@@ -14,7 +14,7 @@ import { type Slot, KNOWN_ID, copyMedia, loadMedia, moveMedia, saveMedia } from 
 import { explain } from "@/lib/report";
 import { isMic, requester } from "@/lib/requests";
 import { samples } from "@/lib/samples";
-import { REPEATS, type Role, type Work, castOf, loadKnown, loadWork, recognise, renameRole, saveKnown, saveWork, titleOf } from "@/lib/saved";
+import { REPEATS, type Role, type Work, castOf, loadKnown, loadWork, recognise, renameRole, saveKnown, saveWork, tagsOf, titleOf } from "@/lib/saved";
 import {
   type Cue, MIC, NARRATOR, OFF, SOUNDS, STYLES, chapters, micKey, newLine, parseScript, rowsOf,
   splitTags,
@@ -111,6 +111,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
 
   const [isSaved, setIsSaved] = useState(true);
   const title = titleOf(work);
+  const tags = tagsOf(work);
   useEffect(() => {
     setIsSaved(saveWork(id, work)); // eslint-disable-line react-hooks/set-state-in-effect -- the answer comes from storage
   }, [id, work]);
@@ -260,9 +261,9 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   }
 
   // The script can change while its last lines are recorded, so an export reads the newest one.
-  const latest = useRef({ title, script, cues, cast, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf });
+  const latest = useRef({ title, tags, script, cues, cast, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf });
   useEffect(() => {
-    latest.current = { title, script, cues, cast, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf };
+    latest.current = { title, tags, script, cues, cast, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf };
   });
   async function getTake(): Promise<Take | null> {
     const ready = await record();
@@ -628,6 +629,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           {cues.length ? (
             <Player
               ref={player}
+              tags={tags}
               steps={steps}
               clips={heard}
               cues={cues}
@@ -861,7 +863,7 @@ function RoleName({ name, marker, onRename }: { name: string; marker: string; on
 /** Whether a role is kept for every script, and still the same there. */
 type Kinship = "new" | "same" | "different";
 
-function RoleSlider(props: { Icon: LucideIcon; label: string; min: number; max: number; value: number; shown: string; onChange(value: number): void }) {
+export function RoleSlider(props: { Icon: LucideIcon; label: string; min: number; max: number; value: number; shown: string; onChange(value: number): void }) {
   const { Icon, label, min, max, value, shown, onChange } = props;
   return (
     <label className="mt-3 flex items-center gap-3 text-sm">

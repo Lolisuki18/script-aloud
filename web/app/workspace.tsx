@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, BookOpen, CopyPlus, Download, FolderOpen, HardDrive, Link, ListChecks, Plus, Trash2, Undo2, X } from "lucide-react";
+import { Archive, BookOpen, CopyPlus, Download, FolderOpen, HardDrive, Link, ListChecks, ListX, Plus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
@@ -11,11 +11,13 @@ import { readScriptFile } from "@/lib/import";
 import { KNOWN_ID, type Media, deleteMedia, loadMedia, saveMedia } from "@/lib/media";
 import { explain } from "@/lib/report";
 import { firstScript, samples } from "@/lib/samples";
-import { EMPTY, type Work, deleteWork, loadKnown, loadShelf, loadWork, newId, nextEpisode, recognise, rememberOpen, saveKnown, saveWork, titleOf } from "@/lib/saved";
+import { EMPTY, type Role, type Work, deleteWork, loadKnown, loadShelf, loadWork, newId, nextEpisode, recognise, rememberOpen, saveKnown, saveWork, titleOf } from "@/lib/saved";
+import { NARRATOR } from "@/lib/script";
 import { fromHash, isShared, toHash } from "@/lib/share";
 import { useSpeech } from "@/lib/use-speech";
 import { BatchDialog } from "./batch-dialog";
 import { BookDialog } from "./book-dialog";
+import { DeleteDialog } from "./delete-dialog";
 import { Dialog } from "./dialog";
 import { Menu } from "./menu";
 import { Report } from "./report";
@@ -23,8 +25,8 @@ import { Rich } from "./rich";
 import { StorageDialog } from "./storage-dialog";
 import { Studio } from "./studio";
 
-/** The script that was deleted last. `blank` is the empty one that took its place, if it was the only one. */
-type Trash = { id: string; work: Work; media: Media[]; blank?: string };
+/** The scripts that were deleted last. `blank` is the empty one that took their place, if no other was left. */
+type Trash = { gone: { id: string; work: Work; media: Media[] }[]; blank?: string };
 
 const LONG_LINK = 4000; // chat apps start to cut links around here
 
@@ -33,8 +35,9 @@ export function Workspace() {
   const [error, setError] = useState("");
   const picker = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
-  const [trash, setTrash] = useState<Trash | null>(null); // until the next one is deleted or the page closes
+  const [trash, setTrash] = useState<Trash | null>(null); // until something else is deleted or the page closes
   const [isBatch, setIsBatch] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false); // choosing which scripts
   const [isMeasuring, setIsMeasuring] = useState(false); // the storage in use
   const [book, setBook] = useState<Book | null>(null); // whose chapters are being chosen
   const [isChoosing, setIsChoosing] = useState(false); // a sample
@@ -103,12 +106,12 @@ export function Workspace() {
     say(t("Đã mở lại {n} bài từ bản sao lưu.", { n: works.length }), isComplete ? "" : t("Trình duyệt không còn chỗ, nên thiếu một số câu bạn tự thu hoặc nhân vật đã lưu."));
   }
 
-  async function openChapters({ title, chapters }: Book, chosen: number[]) {
+  async function openChapters({ title, chapters }: Book, chosen: number[], reader: Partial<Role>) {
     setBook(null);
     const digits = String(chapters.length).length;
     // The number comes first, so the MP3 files sort like the book.
     const nameOf = (i: number) => [`${String(i + 1).padStart(digits, "0")} ${chapters[i].title}`, title].filter(Boolean).join(" - ");
-    const works = chosen.map((i) => ({ ...EMPTY, name: nameOf(i), script: chapters[i].text, oneVoice: true }));
+    const works = chosen.map((i) => ({ ...EMPTY, name: nameOf(i), script: chapters[i].text, oneVoice: true, edits: { [NARRATOR]: reader }, album: title, track: i + 1 }));
     if (await add(works, { allowCopy: true, isBook: true })) say(t("Đã mở {n} chương. Để tải hết một lượt, bấm Thêm rồi Tải nhiều bài.", { n: works.length }));
   }
 
@@ -177,37 +180,44 @@ export function Workspace() {
     return () => removeEventListener("hashchange", onHash);
   }, []);
 
-  async function remove() {
-    const id = shelf.open;
+  async function remove(ids: string[]) {
     // Copies in memory, because a file from storage can stop working once it is deleted there.
-    const media = await Promise.all(
-      (await loadMedia(id)).map(async ({ slot, file }) => ({ slot, file: new File([await file.arrayBuffer()], file.name, { type: file.type }) })),
-    ).catch(() => []);
-    const work = loadWork(id);
-    deleteWork(id);
-    void deleteMedia(id);
+    const copy = async ({ slot, file }: Media) => ({ slot, file: new File([await file.arrayBuffer()], file.name, { type: file.type }) });
+    const gone = await Promise.all(
+      ids.map(async (id) => ({ id, work: loadWork(id), media: await Promise.all((await loadMedia(id)).map(copy)).catch(() => []) })),
+    );
     const titles = { ...shelf.titles };
-    delete titles[id];
-    const last = Object.keys(titles).at(-1);
+    for (const id of ids) {
+      deleteWork(id);
+      void deleteMedia(id);
+      delete titles[id];
+    }
+    const last = shelf.open in titles ? shelf.open : Object.keys(titles).at(-1);
     const blank = last ? undefined : newId();
     if (blank) {
       saveWork(blank, EMPTY);
       titles[blank] = titleOf(EMPTY);
     }
     open(last ?? blank!, titles);
-    setTrash({ id, work, media, blank });
+    setTrash({ gone, blank });
   }
 
-  async function restore({ id, work, media, blank }: Trash) {
-    if (!saveWork(id, work)) return say("", t("Trình duyệt không còn chỗ lưu. Hãy xóa bớt bài cũ rồi thử lại."));
-    const saved = await Promise.all(media.map(({ slot, file }) => saveMedia(id, slot, file)));
-    const titles = { ...shelf.titles, [id]: titleOf(work) };
+  async function restore({ gone, blank }: Trash) {
+    const titles = { ...shelf.titles };
+    for (const { id, work } of gone) {
+      if (!saveWork(id, work)) {
+        gone.forEach((g) => deleteWork(g.id)); // all or nothing, so they can still be brought back
+        return say("", t("Trình duyệt không còn chỗ lưu. Hãy xóa bớt bài cũ rồi thử lại."));
+      }
+      titles[id] = titleOf(work);
+    }
+    const saved = await Promise.all(gone.flatMap(({ id, media }) => media.map(({ slot, file }) => saveMedia(id, slot, file))));
     if (blank && JSON.stringify(loadWork(blank)) === JSON.stringify(EMPTY)) {
       deleteWork(blank);
       delete titles[blank];
     }
     setTrash(null);
-    open(id, Object.fromEntries(Object.entries(titles).sort(([a], [b]) => Number(a) - Number(b)))); // back in its old place
+    open(gone[0].id, Object.fromEntries(Object.entries(titles).sort(([a], [b]) => Number(a) - Number(b)))); // back in their old places
     if (saved.includes(false)) say("", t("Trình duyệt không còn chỗ, nên thiếu một số nhạc và ảnh."));
   }
 
@@ -255,7 +265,8 @@ export function Workspace() {
             { Icon: ListChecks, label: t("Tải nhiều bài"), onPick: () => setIsBatch(true) },
             { Icon: Archive, label: t("Sao lưu tất cả"), onPick: backup },
             { Icon: HardDrive, label: t("Dung lượng"), onPick: () => setIsMeasuring(true) },
-            { Icon: Trash2, label: t("Xóa bài"), onPick: remove },
+            { Icon: Trash2, label: t("Xóa bài"), onPick: () => remove([shelf.open]) },
+            { Icon: ListX, label: t("Xóa nhiều bài"), onPick: () => setIsDeleting(true) },
           ]}
         />
         <input
@@ -274,7 +285,7 @@ export function Workspace() {
         </p>
         {trash && (
           <div role="status" className="flex w-full flex-wrap items-center gap-x-4">
-            {t("Đã xóa “{title}”.", { title: titleOf(trash.work) })}
+            {trash.gone.length > 1 ? t("Đã xóa {n} bài.", { n: trash.gone.length }) : t("Đã xóa “{title}”.", { title: titleOf(trash.gone[0].work) })}
             <button type="button" onClick={() => restore(trash)} className="inline-flex items-center gap-1.5 py-1.5 font-medium underline underline-offset-4">
               <Undo2 />
               {t("Hoàn tác")}
@@ -298,8 +309,18 @@ export function Workspace() {
         onTitle={(title) => setShelf((s) => (s.titles[s.open] === title ? s : { ...s, titles: { ...s.titles, [s.open]: title } }))}
       />
       {isBatch && <BatchDialog titles={shelf.titles} speech={speech} onClose={() => setIsBatch(false)} />}
-      {book && <BookDialog book={book} onOpen={(chosen) => void openChapters(book, chosen)} onClose={() => setBook(null)} />}
-      {isMeasuring && <StorageDialog trashed={trash?.work} onClose={() => setIsMeasuring(false)} />}
+      {isDeleting && (
+        <DeleteDialog
+          titles={shelf.titles}
+          onDelete={(ids) => {
+            setIsDeleting(false);
+            void remove(ids);
+          }}
+          onClose={() => setIsDeleting(false)}
+        />
+      )}
+      {book && <BookDialog book={book} onOpen={(chosen, reader) => void openChapters(book, chosen, reader)} onClose={() => setBook(null)} />}
+      {isMeasuring && <StorageDialog trashed={trash?.gone} onClose={() => setIsMeasuring(false)} />}
       {isChoosing && (
         <Dialog title={t("Bài mẫu")} onClose={() => setIsChoosing(false)}>
           <p className="text-sm text-faded">{t("Mở thành bài riêng, bài bạn đang viết vẫn còn nguyên.")}</p>
