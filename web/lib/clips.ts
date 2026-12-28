@@ -54,6 +54,18 @@ export async function loadClip(key: string): Promise<Float32Array<ArrayBuffer> |
   }
 }
 
+export async function hasClip(key: string): Promise<boolean> {
+  try {
+    const request = (await open()).transaction(STORE).objectStore(STORE).count(key);
+    return await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result > 0);
+      request.onerror = () => reject(request.error);
+    });
+  } catch {
+    return false;
+  }
+}
+
 /** Returns false if the browser refused. */
 export async function saveClip(key: string, audio: Float32Array, isPrecious = false): Promise<boolean> {
   const pcm = Int16Array.from(audio, (x) => Math.max(-1, Math.min(1, x)) * 32767);

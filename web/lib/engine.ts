@@ -27,6 +27,7 @@ export class Engine {
     if (this.mode === "waiting" && score.clips[key]) this.play();
     if (this.mode !== "playing") return;
     if (key !== this.key) this.pause(); // the line being read was changed
+    else if (score.steps[this.step].volume !== before.steps[this.step]?.volume) this.play(this.step, this.context!.currentTime - this.startedAt);
     else if (score.music !== before.music) this.startMusic();
     else if (score.volume !== before.volume) this.duck();
     if (this.mode === "playing") this.setAmbience(score.steps[this.step].ambience);
