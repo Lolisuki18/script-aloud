@@ -3,7 +3,8 @@ import { loadClip, saveClip } from "./clips";
 import { loadDemo } from "./demo";
 import { t } from "./i18n";
 import { explain } from "./report";
-import { MIC, SOUND } from "./script";
+import { isMic } from "./requests";
+import { SOUND } from "./script";
 import { makeSound } from "./sounds";
 import type { Clips } from "./timeline";
 import type { SpeechRequest } from "./tts.worker";
@@ -11,10 +12,7 @@ import type { useSpeech } from "./use-speech";
 
 export type Progress = { done: number; total: number; secondsLeft?: number };
 
-/** Only the user can make these. */
-export const isMic = (request: SpeechRequest) => request.voice.startsWith(`${MIC}:`);
-
-const find = async (key: string) => (await loadClip(key)) ?? loadDemo(key);
+export const findLine = async (key: string) => (await loadClip(key)) ?? loadDemo(key);
 
 /** Records lines one by one and remembers them. `keys` names the recording that each line needs.
  *  Lines for the user's own voice are left out: those arrive through `add`. */
@@ -42,7 +40,7 @@ export function useRecorder({ say, allow }: Pick<ReturnType<typeof useSpeech>, "
     const unknown = [...new Set(keys)].filter((k) => !ready.current[k] && !looked.current.has(k));
     if (!unknown.length) return;
     unknown.forEach((k) => looked.current.add(k));
-    void Promise.all(unknown.map(async (k) => [k, await find(k)] as const)).then((found) => {
+    void Promise.all(unknown.map(async (k) => [k, await findLine(k)] as const)).then((found) => {
       const saved = found.filter((f): f is [string, Float32Array<ArrayBuffer>] => !!f[1]);
       if (saved.length) add(Object.fromEntries(saved));
     });
@@ -82,7 +80,7 @@ export function useRecorder({ say, allow }: Pick<ReturnType<typeof useSpeech>, "
           add({ [key]: makeSound(request.text) });
           continue;
         }
-        const saved = await find(key);
+        const saved = await findLine(key);
         if (!saved && !(await allow([...todo.values()]))) return null;
         const began = performance.now();
         const audio = saved ?? (await say(request));
@@ -116,7 +114,7 @@ export function useRecorder({ say, allow }: Pick<ReturnType<typeof useSpeech>, "
   /** One line, for trying a voice. Null if the user would rather not download it. */
   async function make(request: SpeechRequest): Promise<Float32Array<ArrayBuffer> | null> {
     const key = JSON.stringify(request);
-    const saved = ready.current[key] ?? (await find(key));
+    const saved = ready.current[key] ?? (await findLine(key));
     if (saved) return saved;
     if (!(await allow([request]))) return null;
     const audio = await say(request);

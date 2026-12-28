@@ -9,6 +9,17 @@ export function crc32(bytes: Uint8Array): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+/** Gives files with the same name a number. Windows does not tell capitals apart. */
+export function numberTwins(names: string[]): string[] {
+  const used = new Set<string>();
+  return names.map((name) => {
+    let next = name;
+    for (let n = 2; used.has(next.toLowerCase()); n++) next = `${name} (${n})`;
+    used.add(next.toLowerCase());
+    return next;
+  });
+}
+
 /** Pack files without compressing them again: MP3 is already compressed. */
 export async function zip(files: { name: string; data: Blob }[]): Promise<Blob> {
   const parts: BlobPart[] = [];

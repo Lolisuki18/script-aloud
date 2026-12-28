@@ -26,17 +26,20 @@ export type Study = {
 
 export const LETTERS_PER_SECOND = 14;
 
-/** Lines without a recording yet get an estimated length, so the whole script can be shown at once. */
-export function buildSteps(cues: Cue[], keys: string[], clips: Clips, gap: number, study: Study): Step[] {
+/** Lines without a recording yet get an estimated length, so the whole script can be shown at once.
+ *  `cast` gives the volume of each role, which leaves sound effects alone. */
+export function buildSteps(cues: Cue[], keys: string[], clips: Clips, gap: number, study: Study, cast: Record<string, { volume: number }> = {}): Step[] {
   const steps: Step[] = [];
   let end = 0;
   let echo = 0;
   cues.forEach((cue, i) => {
     const clip = clips[keys[i]];
     const length = clip ? clip.length / SAMPLE_RATE : cue.text.length / LETTERS_PER_SECOND;
+    const role = cue.sound ? undefined : cast[cue.speaker];
+    const volume = role ? (cue.volume ?? 1) * role.volume : cue.volume;
     for (let n = 0; n < study.repeat; n++) {
       const silence = (n ? 0 : cue.pause) + (steps.length ? gap : 0) + echo;
-      steps.push({ cue: i, key: keys[i], gap: silence, start: end + silence, length, volume: cue.volume, ambience: cue.ambience });
+      steps.push({ cue: i, key: keys[i], gap: silence, start: end + silence, length, volume, ambience: cue.ambience });
       end += silence + length;
       echo = study.shadow ? length : 0;
     }
