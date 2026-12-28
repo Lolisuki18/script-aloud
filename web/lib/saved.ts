@@ -175,6 +175,33 @@ export function loadWork(id: string): Work {
   }
 }
 
+const PLACE = "script-aloud-at:";
+
+/** Where listening stopped: the step of the timeline, and the seconds into it. */
+export function loadPlace(id: string): [step: number, offset: number] {
+  try {
+    const [step, offset] = JSON.parse(localStorage.getItem(PLACE + id) ?? "[]");
+    if (Number.isInteger(step) && step >= 0 && between(offset, 0, 1e4)) return [step, offset];
+  } catch {}
+  return [0, 0];
+}
+
+export function savePlace(id: string, step: number, offset: number) {
+  try {
+    if (step || offset) localStorage.setItem(PLACE + id, JSON.stringify([step, offset]));
+    else localStorage.removeItem(PLACE + id);
+  } catch {}
+}
+
+/** The next chapter of the same book. If the book was opened twice, the one that was opened together with this one. */
+export function nextChapter(works: [id: string, work: Work][], id: string): string | undefined {
+  const at = works.findIndex(([other]) => other === id);
+  const { album, track } = works[at][1];
+  if (!track) return;
+  const later = [...works.slice(at + 1), ...works.slice(0, at)].filter(([, w]) => w.album === album && w.track > track);
+  return later.sort(([, a], [, b]) => a.track - b.track)[0]?.[0];
+}
+
 /** Returns false if the browser refused, because storage is full or blocked. */
 export function saveWork(id: string, work: Work): boolean {
   try {
@@ -223,5 +250,6 @@ export function rememberOpen(id: string) {
 export function deleteWork(id: string) {
   try {
     localStorage.removeItem(PREFIX + id);
+    localStorage.removeItem(PLACE + id);
   } catch {}
 }
