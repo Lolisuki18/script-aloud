@@ -58,6 +58,7 @@ export const EN: Record<string, string> = {
 
   // Scripts
   "Bài chưa đặt tên": "Untitled",
+  "Đặt tên bài…": "Name this script…",
   "Bài đang mở": "Open script",
   "Bài mới": "New",
   Thêm: "More",

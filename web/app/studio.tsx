@@ -299,9 +299,9 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 aria-label={t("Tên bài")}
                 title={t("Tên bài, cũng là tên tệp khi tải về")}
                 value={name}
-                placeholder={title}
+                placeholder={title === t("Bài chưa đặt tên") ? t("Đặt tên bài…") : title}
                 onChange={(e) => change({ name: e.target.value })}
-                className="w-full min-w-0 bg-transparent font-display text-lg font-bold outline-none! placeholder:text-ink"
+                className="w-full min-w-0 bg-transparent font-display text-lg font-bold outline-none! placeholder:font-medium placeholder:text-faded focus:placeholder:text-faded/50"
               />
             </label>
             <fieldset className="flex rounded-md border border-rule p-1 text-sm">
