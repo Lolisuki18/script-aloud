@@ -1,3 +1,4 @@
+import type { Tags } from "./audio.ts";
 import { defaultCast } from "./casting.ts";
 import { t } from "./i18n.ts";
 import { type Cue, MIC, NARRATOR, VOICES, nameIn, parseScript } from "./script.ts";
@@ -18,6 +19,9 @@ export type Work = {
   /** Of the background music. */
   volume: number;
   videoStyle: Look["style"];
+  /** The book it is a chapter of, for music apps. Empty and 0 for other scripts. */
+  album: string;
+  track: number;
 };
 
 export const EMPTY: Work = {
@@ -30,6 +34,8 @@ export const EMPTY: Work = {
   study: { repeat: 1, shadow: false, slow: false },
   volume: 0.3,
   videoStyle: "card",
+  album: "",
+  track: 0,
 };
 
 const PREFIX = "script-aloud:";
@@ -38,6 +44,13 @@ const FIRST_VERSION = "script-aloud"; // held the only script, before there were
 
 export const titleOf = (work: Pick<Work, "name" | "script">) =>
   work.name.trim() || work.script.replace(/\[[^\]\n]*\]\s*/g, "").match(/[\p{L}\p{N}].*/u)?.[0].slice(0, 40).trim() || t("Bài chưa đặt tên");
+
+/** The number and the book are in the name of a chapter for the file, and music apps show them on their own. */
+export const tagsOf = (work: Pick<Work, "name" | "script" | "album" | "track">): Tags => {
+  const { album, track } = work;
+  const title = titleOf(work);
+  return { title: track ? title.replace(new RegExp(`^0*${track} `), "").replace(` - ${album}`, "") : title, album, track };
+};
 
 export const REPEATS = [1, 2, 3, 5];
 
@@ -53,7 +66,7 @@ function cleanRole(raw: unknown): Partial<Role> {
 
 /** Work from storage, a link or a backup. Anything that is missing or makes no sense becomes the default. */
 export function cleanWork(raw: unknown): Work {
-  const { name, script, oneVoice, edits, readings, gap, study, volume, videoStyle } = object(raw);
+  const { name, script, oneVoice, edits, readings, gap, study, volume, videoStyle, album, track } = object(raw);
   const { repeat, shadow, slow } = object(study);
   return {
     name: text(name),
@@ -65,6 +78,8 @@ export function cleanWork(raw: unknown): Work {
     study: { repeat: REPEATS.find((n) => n === repeat) ?? 1, shadow: shadow === true, slow: slow === true },
     volume: between(volume, 0.05, 1) ? volume : EMPTY.volume,
     videoStyle: (["card", "center", "bottom"] as const).find((s) => s === videoStyle) ?? EMPTY.videoStyle,
+    album: text(album),
+    track: between(track, 1, 9999) ? Math.floor(track) : EMPTY.track,
   };
 }
 
@@ -126,6 +141,8 @@ export const nextEpisode = (work: Work): Work => ({
   ...work,
   name: "",
   script: "",
+  album: "",
+  track: 0,
   edits: { ...work.edits, ...castOf(parseScript(work.script, work.oneVoice), work.edits) },
 });
 

@@ -1,4 +1,4 @@
-import { SAMPLE_RATE, amplify } from "./audio";
+import { SAMPLE_RATE, amplify, encodeWav } from "./audio";
 import { loopOf } from "./sounds";
 import { AMBIENCE_GLIDE, type Clips, type Music, type Step } from "./timeline";
 
@@ -15,6 +15,8 @@ export class Engine {
   private startedAt = 0;
   private score: Score = { steps: [], clips: {}, music: null, volume: 0 };
   private context?: AudioContext;
+  /** Browsers give the lock screen and headphone buttons only to a page with an audio element longer than 5 seconds. */
+  private carrier?: HTMLAudioElement;
   private source?: AudioBufferSourceNode;
   private music?: { source: AudioBufferSourceNode; gain: GainNode };
   private ambience?: { name: string; source: AudioBufferSourceNode; gain: GainNode };
@@ -48,6 +50,8 @@ export class Engine {
       const session = (navigator as { audioSession?: { type: string } }).audioSession;
       if (session) session.type = "playback";
       this.context = new AudioContext();
+      this.carrier = new Audio(URL.createObjectURL(encodeWav(new Float32Array(SAMPLE_RATE * 10))));
+      this.carrier.loop = true;
     }
     void this.context.resume();
     this.silence();
@@ -106,12 +110,17 @@ export class Engine {
   close() {
     this.silence();
     void this.context?.close();
+    this.carrier?.pause();
+    if (this.carrier) URL.revokeObjectURL(this.carrier.src);
+    this.carrier = undefined;
     this.context = this.music = this.ambience = undefined;
     this.mode = "idle";
   }
 
   private setMode(mode: Mode) {
     this.mode = mode;
+    if (mode === "idle") this.carrier?.pause();
+    else void this.carrier?.play().catch(() => {}); // the reading itself does not need it
     this.onMode(mode);
   }
 

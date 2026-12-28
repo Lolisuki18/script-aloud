@@ -4,7 +4,7 @@ import { UserError, t } from "./i18n";
 import { loadMedia } from "./media";
 import { explain } from "./report";
 import { isMic, planOf } from "./requests";
-import { loadWork, titleOf } from "./saved";
+import { loadWork, tagsOf, titleOf } from "./saved";
 import { SOUND } from "./script";
 import { makeSound } from "./sounds";
 import { type Clips, buildSteps, render } from "./timeline";
@@ -12,14 +12,14 @@ import type { SpeechRequest } from "./tts.worker";
 import { findLine } from "./use-recorder";
 import type { useSpeech } from "./use-speech";
 
-export type Made = { files: { title: string; data: Blob }[]; failed: { title: string; reason: string }[] };
+export type Made = { files: { id: string; title: string; data: Blob }[]; failed: { title: string; reason: string }[] };
 
 /** Makes an MP3 of each script, one after another. A script that fails does not stop the rest.
- *  Null if the user stopped it or would rather not download the voices. */
+ *  If it is stopped, gives what is finished. Null if the user would rather not download the voices. */
 export async function makeAll(
   ids: string[],
   { say, allow }: Pick<ReturnType<typeof useSpeech>, "say" | "allow">,
-  onProgress: (now: { title: string; ratio: number }) => void,
+  onProgress: (now: { title: string; ratio: number; finished: number }) => void,
   isStopped: () => boolean,
 ): Promise<Made | null> {
   const scripts = ids.map((id) => {
@@ -38,7 +38,7 @@ export async function makeAll(
   const made: Made = { files: [], failed: [] };
   let done = 0;
   for (const [n, { id, work, title, cues, cast, requests, keys }] of scripts.entries()) {
-    const show = () => onProgress({ title, ratio: missing.size ? done / missing.size : n / scripts.length });
+    const show = () => onProgress({ title, ratio: missing.size ? done / missing.size : n / scripts.length, finished: made.files.length });
     show();
     try {
       if (!cues.length) throw new UserError(t("Bài này chưa có chữ nào để đọc."));
@@ -47,7 +47,7 @@ export async function makeAll(
       if (unrecorded) throw new UserError(t("Còn {n} câu bạn chưa thu.", { n: unrecorded }));
       const clips: Clips = {};
       for (const [i, key] of keys.entries()) {
-        if (isStopped()) return null;
+        if (isStopped()) return made;
         if (clips[key]) continue;
         const request = requests[i];
         let clip = request.voice === SOUND ? makeSound(request.text) : await findLine(key);
@@ -62,10 +62,10 @@ export async function makeAll(
       const music = (await loadMedia(id)).find((m) => m.slot === "music")?.file;
       const steps = buildSteps(cues, keys, clips, work.gap, work.study, cast);
       const audio = render(steps, clips, music ? { name: music.name, audio: await decodeMusic(music) } : null, work.volume);
-      made.files.push({ title, data: await encodeMp3(audio) });
+      made.files.push({ id, title, data: await encodeMp3(audio, tagsOf(work)) });
     } catch (e) {
       made.failed.push({ title, reason: e instanceof UserError ? e.message : explain(t("Không tạo được bài này. Hãy thử lại."), e) });
     }
   }
-  return isStopped() ? null : made;
+  return made;
 }

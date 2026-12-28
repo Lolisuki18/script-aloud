@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { SAMPLE_RATE, addMusic, amplify, arrange, tidyVoice } from "./audio.ts";
+import { SAMPLE_RATE, id3, addMusic, amplify, arrange, tidyVoice } from "./audio.ts";
 import { castDialogue, defaultCast, detectLang, guessGender } from "./casting.ts";
 import { LANGS, NARRATOR, SOUNDS, VOICES, applyReadings, chapters, micKey, parseReadings, newLine, parseScript, rowsOf, splitSentences, splitTags, withRows } from "./script.ts";
 import { makeBackup, readBackup } from "./backup.ts";
@@ -12,7 +12,7 @@ import { firstScript, samples } from "./samples.ts";
 import { decodeText, srtToText } from "./import.ts";
 import { splitBook } from "./epub.ts";
 import { explain, isUnexpected, reportOf } from "./report.ts";
-import { EMPTY, type Work, castOf, cleanKnown, cleanWork, nextEpisode, recognise, renameRole, titleOf } from "./saved.ts";
+import { EMPTY, type Work, castOf, cleanKnown, cleanWork, nextEpisode, recognise, renameRole, tagsOf, titleOf } from "./saved.ts";
 import { fromHash, toHash } from "./share.ts";
 import { loopOf, makeSound } from "./sounds.ts";
 import { type Study, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
@@ -439,6 +439,21 @@ test("books are cut into chapters by their contents", () => {
     { title: "Chương 3", text: "Chương 3\nNăm." },
   ]);
   assert.deepEqual(splitBook(pages.slice(2), []).map((c) => c.title), ["Chương 1", "Chương 2"]);
+});
+
+test("MP3 files say which chapter and book they are", () => {
+  const chapter = { ...EMPTY, name: "02 Chương 2: Nắng - Sách", album: "Sách", track: 2 };
+  assert.deepEqual(tagsOf(chapter), { title: "Chương 2: Nắng", album: "Sách", track: 2 });
+  assert.equal(tagsOf({ ...chapter, name: "1984" }).title, "1984");
+  assert.deepEqual(cleanWork(chapter), chapter);
+  assert.equal(nextEpisode(chapter).album, "");
+
+  const bytes = id3({ title: "Nắng 🌞".repeat(40), track: 2 });
+  assert.equal(new TextDecoder().decode(bytes.subarray(0, 3)), "ID3");
+  assert.equal(bytes.subarray(6, 10).reduce((n, b) => n * 128 + b, 0), bytes.length - 10);
+  const size = new DataView(bytes.buffer).getUint32(14);
+  assert.equal(new TextDecoder("utf-16le").decode(bytes.subarray(21, 20 + size)), "Nắng 🌞".repeat(40));
+  assert.equal(new TextDecoder().decode(bytes.subarray(20 + size, 24 + size)), "TRCK"); // no album, so it comes next
 });
 
 test("files with the same name get a number", () => {
