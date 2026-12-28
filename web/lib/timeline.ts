@@ -58,6 +58,21 @@ export function stepAt(steps: Step[], time: number): number {
   return i < 0 ? Math.max(0, steps.length - 1) : i;
 }
 
+/** How long to go on making lines before playing from `time`, so that it does not stop between them.
+ *  `slowness` is the seconds it takes to make one second of speech. Infinite until that is known. */
+export function waitFor(steps: Step[], clips: Clips, slowness = Infinity, from: number, time: number): number {
+  const seen = new Set<string>();
+  let making = 0;
+  let wait = 0;
+  for (const { key, start, length } of steps.slice(from)) {
+    if (clips[key] || seen.has(key)) continue;
+    seen.add(key);
+    making += length * slowness * 1.15; // a little slower while it plays
+    wait = Math.max(wait, making - (start - time));
+  }
+  return wait;
+}
+
 export type Music = { name: string; audio: Float32Array };
 
 /** Seconds in which most of a change from one ambience to the next happens. */

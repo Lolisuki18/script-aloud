@@ -15,7 +15,7 @@ import { explain, isUnexpected, reportOf } from "./report.ts";
 import { EMPTY, type Work, castOf, cleanKnown, cleanWork, nextChapter, nextEpisode, recognise, renameRole, tagsOf, titleOf } from "./saved.ts";
 import { fromHash, toHash } from "./share.ts";
 import { loopOf, makeSound } from "./sounds.ts";
-import { type Study, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
+import { type Study, waitFor, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
 import { planOf } from "./requests.ts";
 import { lineOf, unusedRecordings } from "./storage.ts";
 import { crc32, numberTwins, unzip, zip } from "./zip.ts";
@@ -454,6 +454,18 @@ test("MP3 files say which chapter and book they are", () => {
   const size = new DataView(bytes.buffer).getUint32(14);
   assert.equal(new TextDecoder("utf-16le").decode(bytes.subarray(21, 20 + size)), "Nắng 🌞".repeat(40));
   assert.equal(new TextDecoder().decode(bytes.subarray(20 + size, 24 + size)), "TRCK"); // no album, so it comes next
+});
+
+test("waits until the lines can be read without stops", () => {
+  const steps = [0, 10, 20, 30].map((start, i) => ({ cue: i, key: `k${i % 3}`, gap: 0, start, length: 10 })); // the last one repeats the first
+  const made = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, new Float32Array(1)]));
+  const wait = (clips: Record<string, Float32Array<ArrayBuffer>>, slowness?: number, from = 0, time = 0) => Math.round(waitFor(steps, clips, slowness, from, time) * 10) / 10;
+  assert.equal(wait({}), Infinity); // the speed is not known yet
+  assert.equal(wait(made("k0", "k1", "k2")), 0);
+  assert.equal(wait({}, 2), 49); // three lines take 69 s, and the third starts at 20 s
+  assert.equal(wait(made("k0"), 2), 26);
+  assert.equal(wait(made("k0"), 0.5), 0); // made faster than it is read
+  assert.equal(wait(made("k1", "k2"), 2, 1, 10), 3); // a line before this one counts only where it comes back
 });
 
 test("a book goes on with its next chapter", () => {

@@ -251,6 +251,9 @@ export const EN: Record<string, string> = {
   "Câu này không có chữ nào đọc được.": "There is nothing in this line that can be read.",
 
   // Export
+  "Chờ chưa đến 1 phút để nghe liền mạch.": "Wait less than a minute to listen without stops.",
+  "Chờ khoảng {n} phút để nghe liền mạch.": "Wait about {n} min to listen without stops.",
+  "Nghe luôn": "Listen now",
   "Tải MP3": "Save MP3",
   "Đang xuất…": "Exporting…",
   "Xuất khác": "More formats",

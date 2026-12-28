@@ -1,6 +1,6 @@
 import { SAMPLE_RATE, amplify, encodeWav } from "./audio";
 import { loopOf } from "./sounds";
-import { AMBIENCE_GLIDE, type Clips, type Music, type Step } from "./timeline";
+import { AMBIENCE_GLIDE, type Clips, type Music, type Step, waitFor } from "./timeline";
 
 export type Mode = "idle" | "playing" | "waiting";
 
@@ -16,7 +16,15 @@ function openOutput() {
   return (output = { context: new AudioContext(), carrier });
 }
 
-type Score = { steps: Step[]; clips: Clips; music: Music | null; volume: number };
+type Score = {
+  steps: Step[];
+  clips: Clips;
+  music: Music | null;
+  volume: number;
+  slowness?: number;
+  /** Play every line as soon as it is there. */
+  isEager: boolean;
+};
 
 /** Plays one line after another, so listening can start before every line is recorded. */
 export class Engine {
@@ -27,7 +35,7 @@ export class Engine {
   onEnd: () => void = () => {};
   private key = "";
   private startedAt = 0;
-  private score: Score = { steps: [], clips: {}, music: null, volume: 0 };
+  private score: Score = { steps: [], clips: {}, music: null, volume: 0, isEager: false };
   private context?: AudioContext;
   /** Browsers give the lock screen and headphone buttons only to a page with an audio element longer than 5 seconds. */
   private carrier?: HTMLAudioElement;
@@ -63,6 +71,12 @@ export class Engine {
     return step.start - step.gap + Math.min(Math.max(0, offset), step.gap + step.length);
   }
 
+  /** Seconds until the lines can be read without stops. */
+  get wait(): number {
+    const { steps, clips, slowness, isEager } = this.score;
+    return isEager ? 0 : waitFor(steps, clips, slowness, this.step, this.time);
+  }
+
   play(step = this.step, offset = this.offset) {
     // Created on a click, because browsers keep sound off until then.
     if (!this.context) ({ context: this.context, carrier: this.carrier } = openOutput());
@@ -82,7 +96,11 @@ export class Engine {
     this.offset = offset;
     this.onPlace(step, offset);
     const clip = this.score.clips[next.key];
-    if (!clip) return this.setMode("waiting");
+    if (!clip || (this.mode !== "playing" && this.wait > 0)) {
+      this.stopMusic();
+      this.stopAmbience();
+      return this.setMode("waiting");
+    }
 
     const buffer = this.context.createBuffer(1, clip.length, SAMPLE_RATE);
     buffer.copyToChannel(amplify(clip, next.volume), 0);

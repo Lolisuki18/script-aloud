@@ -37,7 +37,7 @@ Mỗi nhân vật một giọng, chạy ngay trong trình duyệt, kịch bản 
 
 - **12 hiệu ứng** và âm thanh nền dưới lời đọc, do ứng dụng tự tạo, không dùng bản thu của ai.
 - **Nhạc nền** tự nhỏ lại khi có người nói.
-- **Nghe ngay khi đang tạo**, bấm vào câu bất kỳ để nghe từ đó.
+- **Nghe ngay khi đang tạo**, bấm vào câu bất kỳ để nghe từ đó. Máy chậm thì ứng dụng tạo sẵn một đoạn để đọc không bị ngắt.
 - **Nhớ chỗ đang nghe** của từng bài. Nghe hết một chương sách thì tự sang chương sau.
 - **Điều khiển từ màn hình khóa** và nút trên tai nghe: nghe, dừng, câu trước, câu sau.
 

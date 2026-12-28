@@ -639,6 +639,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               music={music}
               volume={volume}
               isRecording={!!progress}
+              slowness={progress?.slowness}
               onNeed={record}
               onTime={paint}
               autoPlay={autoPlay}

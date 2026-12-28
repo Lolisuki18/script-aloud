@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SAMPLE_RATE } from "./audio";
 import { loadClip, saveClip } from "./clips";
 import { loadDemo } from "./demo";
 import { t } from "./i18n";
@@ -10,7 +11,10 @@ import type { Clips } from "./timeline";
 import type { SpeechRequest } from "./tts.worker";
 import type { useSpeech } from "./use-speech";
 
-export type Progress = { done: number; total: number; secondsLeft?: number };
+export type Progress = { done: number; total: number; secondsLeft?: number; slowness?: number };
+
+/** Seconds it took to make one second of speech, last time it was measured. */
+let slowness: number | undefined;
 
 export const findLine = async (key: string) => (await loadClip(key)) ?? loadDemo(key);
 
@@ -58,6 +62,8 @@ export function useRecorder({ say, allow }: Pick<ReturnType<typeof useSpeech>, "
   async function run(): Promise<Clips | null> {
     let letters = 0;
     let seconds = 0;
+    let spoken = 0;
+    let isMaking = false; // until then every line was made on an earlier visit, and loads at once
     let isWarm = false; // the first line also loads the model, so it says nothing about speed
     setError("");
     try {
@@ -74,7 +80,7 @@ export function useRecorder({ say, allow }: Pick<ReturnType<typeof useSpeech>, "
         const [key, request] = next;
         const total = new Set(keys.filter((_, i) => !isMic(requests[i]))).size;
         const lettersLeft = [...todo.values()].reduce((n, r) => n + r.text.length, 0);
-        setProgress({ done: total - todo.size, total, secondsLeft: letters ? (lettersLeft * seconds) / letters : undefined });
+        setProgress({ done: total - todo.size, total, secondsLeft: letters ? (lettersLeft * seconds) / letters : undefined, slowness: isMaking ? slowness : undefined });
         setBusyKey(key);
         if (request.voice === SOUND) {
           add({ [key]: makeSound(request.text) });
@@ -82,12 +88,18 @@ export function useRecorder({ say, allow }: Pick<ReturnType<typeof useSpeech>, "
         }
         const saved = await findLine(key);
         if (!saved && !(await allow([...todo.values()]))) return null;
+        if (!saved && !isMaking) {
+          isMaking = true;
+          setProgress((p) => p && { ...p, slowness });
+        }
         const began = performance.now();
         const audio = saved ?? (await say(request));
         if (!saved) {
           if (isWarm) {
             letters += request.text.length;
             seconds += (performance.now() - began) / 1000;
+            spoken += audio.length / SAMPLE_RATE;
+            slowness = seconds / spoken;
           }
           isWarm = true;
           void saveClip(key, audio);

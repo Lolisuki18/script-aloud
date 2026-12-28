@@ -12,6 +12,9 @@ const PEAKS_PER_SECOND = 50;
 
 export type PlayerHandle = { playCue(cue: number): void; toggle(): void; skip(by: number): void };
 
+/** Someone who would rather not wait is not asked again in the next chapter. */
+const visit = { isEager: false };
+
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 const peakCache = new WeakMap<Float32Array, Float32Array>();
@@ -39,6 +42,8 @@ export function Player(props: {
   music: Music | null;
   volume: number;
   isRecording: boolean;
+  /** Seconds it takes to make one second of speech, once that is known. */
+  slowness: number | undefined;
   /** Playback is starting at this line, so its recording is needed first. */
   onNeed(cue: number): void;
   /** Called on every frame. `cue` is -1 when nothing is playing. */
@@ -48,10 +53,12 @@ export function Player(props: {
   onEnd(): void;
   children: ReactNode;
 }) {
-  const { ref, id, tags, steps, clips, cues, colors, music, volume, isRecording, onNeed, onTime, autoPlay, onEnd, children } = props;
+  const { ref, id, tags, steps, clips, cues, colors, music, volume, isRecording, slowness, onNeed, onTime, autoPlay, onEnd, children } = props;
   const [engine] = useState(() => new Engine(...loadPlace(id)));
   const [mode, setMode] = useState<Mode>("idle");
   const [time, setTime] = useState(0);
+  const [wait, setWait] = useState(0);
+  const [isEager, setIsEager] = useState(visit.isEager);
   const duration = durationOf(steps);
 
   useEffect(() => {
@@ -62,7 +69,7 @@ export function Player(props: {
   useEffect(() => {
     engine.onEnd = onEnd;
   }, [engine, onEnd]);
-  useEffect(() => engine.update({ steps, clips, music, volume }), [engine, steps, clips, music, volume]);
+  useEffect(() => engine.update({ steps, clips, music, volume, slowness, isEager }), [engine, steps, clips, music, volume, slowness, isEager]);
   // Recording was stopped or failed, so the line we wait for is not coming.
   useEffect(() => {
     // Ask the engine, not `mode`: the last line may have arrived and started in this same update.
@@ -74,6 +81,7 @@ export function Player(props: {
     const show = () => {
       const now = engine.time;
       const step = steps[engine.step];
+      setWait(engine.mode === "waiting" ? engine.wait : 0);
       setTime((t) => (Math.abs(t - now) < 0.1 && engine.mode === "playing" ? t : now));
       if (step) onTime(step.cue, Math.min(1, Math.max(0, (now - step.start) / step.length)));
       if (engine.mode === "playing") frame = requestAnimationFrame(show);
@@ -81,7 +89,7 @@ export function Player(props: {
     };
     show();
     return () => cancelAnimationFrame(frame);
-  }, [engine, mode, steps, onTime]);
+  }, [engine, mode, steps, slowness, isEager, onTime]);
 
   function play(step: number, offset?: number) {
     engine.play(step, offset);
@@ -166,6 +174,21 @@ export function Player(props: {
           <span className="font-semibold">{current.text}</span>
           <br />
           <span className="text-white/75">{current.translation}</span>
+        </p>
+      )}
+      {wait > 5 && Number.isFinite(wait) && (
+        <p className="flex flex-wrap items-center gap-x-4 text-sm">
+          {wait < 60 ? t("Chờ chưa đến 1 phút để nghe liền mạch.") : t("Chờ khoảng {n} phút để nghe liền mạch.", { n: Math.round(wait / 60) })}
+          <button
+            type="button"
+            onClick={() => {
+              visit.isEager = true;
+              setIsEager(true);
+            }}
+            className="font-medium underline underline-offset-4"
+          >
+            {t("Nghe luôn")}
+          </button>
         </p>
       )}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 sm:gap-x-5 sm:gap-y-3">
