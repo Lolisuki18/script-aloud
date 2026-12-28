@@ -12,7 +12,7 @@ import { firstScript, samples } from "./samples.ts";
 import { decodeText, srtToText } from "./import.ts";
 import { splitBook } from "./epub.ts";
 import { explain, isUnexpected, reportOf } from "./report.ts";
-import { EMPTY, type Work, castOf, cleanKnown, cleanWork, nextEpisode, recognise, renameRole, tagsOf, titleOf } from "./saved.ts";
+import { EMPTY, type Work, castOf, cleanKnown, cleanWork, nextChapter, nextEpisode, recognise, renameRole, tagsOf, titleOf } from "./saved.ts";
 import { fromHash, toHash } from "./share.ts";
 import { loopOf, makeSound } from "./sounds.ts";
 import { type Study, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
@@ -454,6 +454,13 @@ test("MP3 files say which chapter and book they are", () => {
   const size = new DataView(bytes.buffer).getUint32(14);
   assert.equal(new TextDecoder("utf-16le").decode(bytes.subarray(21, 20 + size)), "Nắng 🌞".repeat(40));
   assert.equal(new TextDecoder().decode(bytes.subarray(20 + size, 24 + size)), "TRCK"); // no album, so it comes next
+});
+
+test("a book goes on with its next chapter", () => {
+  const chapter = (track: number, album = "Sách") => ({ ...EMPTY, album, track });
+  const works: [string, Work][] = [["1", chapter(4)], ["2", chapter(1)], ["3", chapter(2)], ["4", chapter(9, "Khác")], ["5", chapter(1)], ["6", chapter(2)], ["7", EMPTY], ["8", EMPTY]];
+  const next = (id: string) => nextChapter(works, id);
+  assert.deepEqual(["2", "3", "5", "6", "1", "4", "7"].map(next), ["3", "1", "6", "1", undefined, undefined, undefined]);
 });
 
 test("files with the same name get a number", () => {

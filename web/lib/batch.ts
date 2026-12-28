@@ -1,7 +1,7 @@
 import { decodeMusic, encodeMp3 } from "./audio";
 import { hasClip, saveClip } from "./clips";
 import { UserError, t } from "./i18n";
-import { loadMedia } from "./media";
+import { BATCH_ID, loadMedia, saveMedia } from "./media";
 import { explain } from "./report";
 import { isMic, planOf } from "./requests";
 import { loadWork, tagsOf, titleOf } from "./saved";
@@ -62,7 +62,9 @@ export async function makeAll(
       const music = (await loadMedia(id)).find((m) => m.slot === "music")?.file;
       const steps = buildSteps(cues, keys, clips, work.gap, work.study, cast);
       const audio = render(steps, clips, music ? { name: music.name, audio: await decodeMusic(music) } : null, work.volume);
-      made.files.push({ id, title, data: await encodeMp3(audio, tagsOf(work)) });
+      const data = await encodeMp3(audio, tagsOf(work));
+      made.files.push({ id, title, data });
+      await saveMedia(BATCH_ID, `mp3/${id}`, new File([data], title, { type: data.type })); // without room for it, the page just has to stay open
     } catch (e) {
       made.failed.push({ title, reason: e instanceof UserError ? e.message : explain(t("Không tạo được bài này. Hãy thử lại."), e) });
     }

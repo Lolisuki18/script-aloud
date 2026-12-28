@@ -3,14 +3,28 @@ import { loopOf } from "./sounds";
 import { AMBIENCE_GLIDE, type Clips, type Music, type Step } from "./timeline";
 
 export type Mode = "idle" | "playing" | "waiting";
+
+let output: { context: AudioContext; carrier: HTMLAudioElement } | undefined;
+/** One for the whole visit, because phones only let sound that began with a touch go on by itself in the next chapter. */
+function openOutput() {
+  if (output) return output;
+  // iPhones otherwise mute the page together with the ringer.
+  const session = (navigator as { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = "playback";
+  const carrier = new Audio(URL.createObjectURL(encodeWav(new Float32Array(SAMPLE_RATE * 10))));
+  carrier.loop = true;
+  return (output = { context: new AudioContext(), carrier });
+}
+
 type Score = { steps: Step[]; clips: Clips; music: Music | null; volume: number };
 
 /** Plays one line after another, so listening can start before every line is recorded. */
 export class Engine {
   mode: Mode = "idle";
-  step = 0;
   onMode: (mode: Mode) => void = () => {};
-  private offset = 0; // seconds into the step, counting the silence before the line
+  onPlace: (step: number, offset: number) => void = () => {};
+  /** The last line was read. */
+  onEnd: () => void = () => {};
   private key = "";
   private startedAt = 0;
   private score: Score = { steps: [], clips: {}, music: null, volume: 0 };
@@ -20,6 +34,12 @@ export class Engine {
   private source?: AudioBufferSourceNode;
   private music?: { source: AudioBufferSourceNode; gain: GainNode };
   private ambience?: { name: string; source: AudioBufferSourceNode; gain: GainNode };
+
+  /** `offset` is in seconds into the step, counting the silence before the line. */
+  constructor(
+    public step: number,
+    private offset: number,
+  ) {}
 
   update(score: Score) {
     const before = this.score;
@@ -45,14 +65,7 @@ export class Engine {
 
   play(step = this.step, offset = this.offset) {
     // Created on a click, because browsers keep sound off until then.
-    if (!this.context) {
-      // iPhones otherwise mute the page together with the ringer.
-      const session = (navigator as { audioSession?: { type: string } }).audioSession;
-      if (session) session.type = "playback";
-      this.context = new AudioContext();
-      this.carrier = new Audio(URL.createObjectURL(encodeWav(new Float32Array(SAMPLE_RATE * 10))));
-      this.carrier.loop = true;
-    }
+    if (!this.context) ({ context: this.context, carrier: this.carrier } = openOutput());
     void this.context.resume();
     this.silence();
     const next = this.score.steps[step];
@@ -61,10 +74,13 @@ export class Engine {
       this.stopMusic();
       this.stopAmbience();
       void this.context.suspend();
-      return this.setMode("idle");
+      this.setMode("idle");
+      this.onPlace(0, 0);
+      return this.onEnd();
     }
     this.step = step;
     this.offset = offset;
+    this.onPlace(step, offset);
     const clip = this.score.clips[next.key];
     if (!clip) return this.setMode("waiting");
 
@@ -93,6 +109,7 @@ export class Engine {
     this.stopAmbience();
     void this.context?.suspend();
     this.setMode("idle");
+    this.onPlace(this.step, this.offset);
   }
 
   seek(time: number) {
@@ -105,15 +122,16 @@ export class Engine {
     }
     this.step = step;
     this.offset = offset;
+    this.onPlace(step, offset);
   }
 
   close() {
     this.silence();
-    void this.context?.close();
+    this.stopMusic();
+    this.stopAmbience();
+    void this.context?.suspend();
     this.carrier?.pause();
-    if (this.carrier) URL.revokeObjectURL(this.carrier.src);
-    this.carrier = undefined;
-    this.context = this.music = this.ambience = undefined;
+    this.carrier = this.context = undefined;
     this.mode = "idle";
   }
 

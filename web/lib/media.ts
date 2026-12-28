@@ -1,13 +1,16 @@
 /** Keeps the music and pictures of each script as files in IndexedDB. */
 const STORE = "files";
 
-/** "music", "image" for the background, or "face/" and the name of a speaker. */
-export type Slot = "music" | "image" | `face/${string}`;
+/** "music", "image" for the background, "face/" and the name of a speaker, or under BATCH_ID "mp3/" and the id of a script. */
+export type Slot = "music" | "image" | `face/${string}` | `mp3/${string}`;
 export type Media = { slot: Slot; file: File };
 export const isSlot = (x: unknown): x is Slot => typeof x === "string" && /^(music|image|face\/.+)$/.test(x);
 
 /** Holds the pictures of characters that are kept for every script, in place of the id of a script. */
 export const KNOWN_ID = "cast";
+
+/** Holds the MP3 files of several scripts until they are downloaded, in case the page crashes. */
+export const BATCH_ID = "batch";
 
 let opening: Promise<IDBDatabase> | undefined;
 const open = () =>
