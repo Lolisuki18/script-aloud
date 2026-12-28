@@ -88,8 +88,8 @@ function silenceFor(text: string) {
   return silence;
 }
 
-export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>; onTitle(title: string): void }) {
-  const { id, speech, onTitle } = props;
+export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>; onTitle(title: string): void; autoPlay: boolean; onEnd(): void }) {
+  const { id, speech, onTitle, autoPlay, onEnd } = props;
   const [work, setWork] = useState(() => loadWork(id));
   const { name, script, oneVoice, edits, readings, gap, study, volume, videoStyle } = work;
   const [known, setKnown] = useState(loadKnown);
@@ -294,10 +294,11 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   const paint = useCallback((cue: number, ratio: number) => {
     if (cue !== painted.current) {
       strokes.current[painted.current]?.style.setProperty("--read", "0%");
+      const isFirst = painted.current < 0; // also when a script opens at the place where listening stopped
       painted.current = cue;
       const box = strokes.current[cue]?.getBoundingClientRect();
       // Follow the reading, unless someone is typing.
-      if (box && (box.top < 0 || box.bottom > innerHeight - 160) && document.activeElement !== sheet.current && ratio > 0)
+      if (box && !isFirst && (box.top < 0 || box.bottom > innerHeight - 160) && document.activeElement !== sheet.current && ratio > 0)
         strokes.current[cue]!.scrollIntoView({ block: "center", behavior: "smooth" });
     }
     strokes.current[cue]?.style.setProperty("--read", `${ratio * 100}%`);
@@ -629,6 +630,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
           {cues.length ? (
             <Player
               ref={player}
+              id={id}
               tags={tags}
               steps={steps}
               clips={heard}
@@ -639,6 +641,9 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               isRecording={!!progress}
               onNeed={record}
               onTime={paint}
+              autoPlay={autoPlay}
+              // The next chapter replaces this page, so not while someone is working on it.
+              onEnd={() => !isSaving && !document.querySelector("dialog[open]") && document.activeElement !== sheet.current && onEnd()}
             >
               <button type="button" aria-label={t("Tải MP3")} disabled={isSaving} onClick={quickSave} className={saveButton}>
                 {isSaving ? <LoaderCircle className="motion-safe:animate-spin" /> : <Download />}

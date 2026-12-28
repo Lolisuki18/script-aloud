@@ -3,6 +3,7 @@ import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandl
 import { SAMPLE_RATE, type Tags } from "@/lib/audio";
 import { Engine, type Mode } from "@/lib/engine";
 import { t } from "@/lib/i18n";
+import { loadPlace, savePlace } from "@/lib/saved";
 import type { Cue } from "@/lib/script";
 import { type Clips, type Music, type Step, durationOf, stepAt } from "@/lib/timeline";
 
@@ -27,6 +28,8 @@ function peaksOf(clip: Float32Array): Float32Array {
 
 export function Player(props: {
   ref: Ref<PlayerHandle>;
+  /** Of the script, to go on where listening stopped. */
+  id: string;
   /** Shown on the lock screen. */
   tags: Tags;
   steps: Step[];
@@ -40,18 +43,25 @@ export function Player(props: {
   onNeed(cue: number): void;
   /** Called on every frame. `cue` is -1 when nothing is playing. */
   onTime(cue: number, ratio: number): void;
+  /** Start from the beginning, because the chapter before this one ended. */
+  autoPlay: boolean;
+  onEnd(): void;
   children: ReactNode;
 }) {
-  const { ref, tags, steps, clips, cues, colors, music, volume, isRecording, onNeed, onTime, children } = props;
-  const [engine] = useState(() => new Engine());
+  const { ref, id, tags, steps, clips, cues, colors, music, volume, isRecording, onNeed, onTime, autoPlay, onEnd, children } = props;
+  const [engine] = useState(() => new Engine(...loadPlace(id)));
   const [mode, setMode] = useState<Mode>("idle");
   const [time, setTime] = useState(0);
   const duration = durationOf(steps);
 
   useEffect(() => {
     engine.onMode = setMode;
+    engine.onPlace = (step, offset) => savePlace(id, step, offset);
     return () => engine.close();
-  }, [engine]);
+  }, [engine, id]);
+  useEffect(() => {
+    engine.onEnd = onEnd;
+  }, [engine, onEnd]);
   useEffect(() => engine.update({ steps, clips, music, volume }), [engine, steps, clips, music, volume]);
   // Recording was stopped or failed, so the line we wait for is not coming.
   useEffect(() => {
@@ -77,6 +87,10 @@ export function Player(props: {
     engine.play(step, offset);
     if (steps.some((s) => !clips[s.key])) onNeed(steps[step]?.cue ?? 0);
   }
+  const onStart = useEffectEvent(() => play(0, 0));
+  useEffect(() => {
+    if (autoPlay) onStart();
+  }, [autoPlay]);
   const toggle = () => (mode === "idle" ? play(engine.step) : engine.pause());
   function seek(to: number) {
     engine.seek(to);

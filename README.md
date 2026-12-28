@@ -38,6 +38,7 @@ Mỗi nhân vật một giọng, chạy ngay trong trình duyệt, kịch bản 
 - **12 hiệu ứng** và âm thanh nền dưới lời đọc, do ứng dụng tự tạo, không dùng bản thu của ai.
 - **Nhạc nền** tự nhỏ lại khi có người nói.
 - **Nghe ngay khi đang tạo**, bấm vào câu bất kỳ để nghe từ đó.
+- **Nhớ chỗ đang nghe** của từng bài. Nghe hết một chương sách thì tự sang chương sau.
 - **Điều khiển từ màn hình khóa** và nút trên tai nghe: nghe, dừng, câu trước, câu sau.
 
 ### Xuất tệp
@@ -48,7 +49,7 @@ Mỗi nhân vật một giọng, chạy ngay trong trình duyệt, kịch bản 
 | **MP4 dọc, ngang** | TikTok, Reels, Shorts, YouTube. Có ba kiểu chữ, ảnh nền, ảnh từng vai |
 | **SRT** | Phụ đề cho phần mềm dựng video |
 | **Từng vai, từng chương** | Mỗi vai hoặc mỗi chương một tệp MP3 |
-| **Nhiều bài một lượt** | Mỗi bài một tệp MP3, gói trong một tệp zip. Dừng giữa chừng vẫn tải được các bài đã xong |
+| **Nhiều bài một lượt** | Mỗi bài một tệp MP3, gói trong một tệp zip. Dừng giữa chừng hay trang bị tắt vẫn lấy được các bài đã xong |
 
 ### Làm việc với nhiều bài
 

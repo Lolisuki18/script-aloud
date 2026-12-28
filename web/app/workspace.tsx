@@ -8,10 +8,10 @@ import { download } from "@/lib/download";
 import { type Book, readBook } from "@/lib/epub";
 import { UserError, t } from "@/lib/i18n";
 import { readScriptFile } from "@/lib/import";
-import { KNOWN_ID, type Media, deleteMedia, loadMedia, saveMedia } from "@/lib/media";
+import { BATCH_ID, KNOWN_ID, type Media, deleteMedia, loadMedia, saveMedia } from "@/lib/media";
 import { explain } from "@/lib/report";
 import { firstScript, samples } from "@/lib/samples";
-import { EMPTY, type Role, type Work, deleteWork, loadKnown, loadShelf, loadWork, newId, nextEpisode, recognise, rememberOpen, saveKnown, saveWork, titleOf } from "@/lib/saved";
+import { EMPTY, type Role, type Work, deleteWork, loadKnown, loadShelf, loadWork, newId, nextChapter, nextEpisode, recognise, rememberOpen, saveKnown, saveWork, titleOf } from "@/lib/saved";
 import { NARRATOR } from "@/lib/script";
 import { fromHash, isShared, toHash } from "@/lib/share";
 import { useSpeech } from "@/lib/use-speech";
@@ -41,6 +41,7 @@ export function Workspace() {
   const [isMeasuring, setIsMeasuring] = useState(false); // the storage in use
   const [book, setBook] = useState<Book | null>(null); // whose chapters are being chosen
   const [isChoosing, setIsChoosing] = useState(false); // a sample
+  const [autoPlay, setAutoPlay] = useState(""); // the chapter that starts by itself
   const [round, setRound] = useState(0); // opens the script again when its files came from a backup
   const speech = useSpeech(); // kept here so changing scripts does not load the models again
 
@@ -52,7 +53,15 @@ export function Workspace() {
   function open(id: string, titles = shelf.titles) {
     setShelf({ titles, open: id });
     rememberOpen(id);
+    setAutoPlay("");
     say("");
+  }
+
+  function playNext() {
+    const next = nextChapter(Object.keys(shelf.titles).map((id) => [id, loadWork(id)]), shelf.open);
+    if (!next) return;
+    open(next);
+    setAutoPlay(next);
   }
 
   /** Adds scripts with their music and pictures, and opens the last one. A script that is already here is not added twice.
@@ -112,7 +121,7 @@ export function Workspace() {
     // The number comes first, so the MP3 files sort like the book.
     const nameOf = (i: number) => [`${String(i + 1).padStart(digits, "0")} ${chapters[i].title}`, title].filter(Boolean).join(" - ");
     const works = chosen.map((i) => ({ ...EMPTY, name: nameOf(i), script: chapters[i].text, oneVoice: true, edits: { [NARRATOR]: reader }, album: title, track: i + 1 }));
-    if (await add(works, { allowCopy: true, isBook: true })) say(t("Đã mở {n} chương. Để tải hết một lượt, bấm Thêm rồi Tải nhiều bài.", { n: works.length }));
+    if (await add(works, { allowCopy: true, isBook: true })) say(t("Đã mở {n} chương. Nghe hết một chương sẽ tự sang chương sau. Để tải hết một lượt, bấm Thêm rồi Tải nhiều bài.", { n: works.length }));
   }
 
   async function openFile(file: File | undefined) {
@@ -178,6 +187,12 @@ export function Workspace() {
     onHash();
     addEventListener("hashchange", onHash);
     return () => removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
+    void loadMedia(BATCH_ID).then(({ length: n }) => {
+      if (n) setNote((note) => note || t("Lần trước còn {n} bài đã làm xong mà chưa tải. Bấm Thêm rồi Tải nhiều bài để lấy.", { n }));
+    });
   }, []);
 
   async function remove(ids: string[]) {
@@ -306,6 +321,8 @@ export function Workspace() {
         key={`${shelf.open} ${round}`}
         id={shelf.open}
         speech={speech}
+        autoPlay={autoPlay === shelf.open}
+        onEnd={playNext}
         onTitle={(title) => setShelf((s) => (s.titles[s.open] === title ? s : { ...s, titles: { ...s.titles, [s.open]: title } }))}
       />
       {isBatch && <BatchDialog titles={shelf.titles} speech={speech} onClose={() => setIsBatch(false)} />}

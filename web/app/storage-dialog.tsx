@@ -97,7 +97,7 @@ export function StorageDialog({ trashed, onClose }: { trashed: Trashed; onClose(
                 })}
               </ul>
             </Row>
-            <Row Icon={Music} what={t("Nhạc và ảnh")} size={usage.media} note={t("Tự xóa cùng với bài.")} />
+            <Row Icon={Music} what={t("Nhạc, ảnh, MP3 chưa tải")} size={usage.media} note={t("Nhạc và ảnh tự xóa cùng với bài. MP3 chưa tải nằm ở mục Tải nhiều bài.")} />
           </ul>
         </>
       )}
