@@ -1,6 +1,6 @@
 import { AudioLines, BookOpen, Captions, Download, type LucideIcon, Monitor, Smartphone, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { encodeMp3, encodeWav } from "@/lib/audio";
+import { type Tags, encodeMp3, encodeWav } from "@/lib/audio";
 import { download } from "@/lib/download";
 import { UserError, t } from "@/lib/i18n";
 import type { Slot } from "@/lib/media";
@@ -16,6 +16,7 @@ import { VideoLook, type VideoRole } from "./video-look";
 /** Everything an export needs, taken once every line is recorded. */
 export type Take = {
   title: string;
+  tags: Tags;
   script: string;
   cues: Cue[];
   steps: Step[];
@@ -32,7 +33,7 @@ export const fileName = (name: string) => name.replace(/[\\/:*?"<>|\p{Cc}]/gu, "
 const mixOf = (t: Take) => render(t.steps, t.clips, t.music, t.volume);
 
 export async function saveMp3(take: Take) {
-  download(await encodeMp3(mixOf(take)), `${fileName(take.title)}.mp3`);
+  download(await encodeMp3(mixOf(take), take.tags), `${fileName(take.title)}.mp3`);
 }
 
 const saveWav = (take: Take) => download(encodeWav(mixOf(take)), `${fileName(take.title)}.wav`);
@@ -47,9 +48,9 @@ async function saveRoles(take: Take) {
   const trackOf = (cue: Cue) => (cue.sound ? effects : take.nameOf(cue.speaker));
   const tracks = new Set(take.cues.map(trackOf));
   if (take.cues.some((c) => c.ambience)) tracks.add(effects);
-  for (const name of tracks) {
+  for (const [i, name] of [...tracks].entries()) {
     const audio = render(take.steps, take.clips, null, 0, (cue) => trackOf(take.cues[cue]) === name, name === effects);
-    files.push({ name: `${fileName(name)}.mp3`, data: await encodeMp3(audio) });
+    files.push({ name: `${fileName(name)}.mp3`, data: await encodeMp3(audio, { title: name, album: take.title, track: i + 1 }) });
   }
   download(await zip(files), `${fileName(take.title)} - ${t("từng vai")}.zip`);
 }
@@ -59,7 +60,8 @@ async function saveChapters(take: Take) {
   for (const [i, chapter] of chapters(take.script, take.cues).entries()) {
     const audio = mixOf({ ...take, steps: cutSteps(take.steps, chapter.from, chapter.to) });
     const number = String(i + 1).padStart(2, "0");
-    files.push({ name: `${number} ${fileName(chapter.title || t("Mở đầu"))}.mp3`, data: await encodeMp3(audio) });
+    const title = chapter.title || t("Mở đầu");
+    files.push({ name: `${number} ${fileName(title)}.mp3`, data: await encodeMp3(audio, { title, album: take.title, track: i + 1 }) });
   }
   download(await zip(files), `${fileName(take.title)} - ${t("từng chương")}.zip`);
 }

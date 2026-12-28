@@ -38,24 +38,25 @@ Mỗi nhân vật một giọng, chạy ngay trong trình duyệt, kịch bản 
 - **12 hiệu ứng** và âm thanh nền dưới lời đọc, do ứng dụng tự tạo, không dùng bản thu của ai.
 - **Nhạc nền** tự nhỏ lại khi có người nói.
 - **Nghe ngay khi đang tạo**, bấm vào câu bất kỳ để nghe từ đó.
+- **Điều khiển từ màn hình khóa** và nút trên tai nghe: nghe, dừng, câu trước, câu sau.
 
 ### Xuất tệp
 
 | Định dạng | Dùng để |
 | --- | --- |
-| **MP3, WAV** | Nghe, đăng podcast, dựng tiếp |
+| **MP3, WAV** | Nghe, đăng podcast, dựng tiếp. Tệp MP3 có sẵn tên bài, tên sách và số chương |
 | **MP4 dọc, ngang** | TikTok, Reels, Shorts, YouTube. Có ba kiểu chữ, ảnh nền, ảnh từng vai |
 | **SRT** | Phụ đề cho phần mềm dựng video |
 | **Từng vai, từng chương** | Mỗi vai hoặc mỗi chương một tệp MP3 |
-| **Nhiều bài một lượt** | Mỗi bài một tệp MP3, gói trong một tệp zip |
+| **Nhiều bài một lượt** | Mỗi bài một tệp MP3, gói trong một tệp zip. Dừng giữa chừng vẫn tải được các bài đã xong |
 
 ### Làm việc với nhiều bài
 
 - **7 bài mẫu**: truyện kể, podcast, học ngoại ngữ, cổ tích, quảng cáo, chuyện ma, thư giãn.
 - **Tập tiếp theo** mở bài mới với cùng giọng, nhạc và ảnh.
 - **Mở tệp** `.txt`, `.docx`, `.srt`.
-- **Mở sách** `.epub`: mỗi chương thành một bài riêng, tải cả cuốn thành nhiều tệp MP3 trong một lượt.
-- **Tự lưu** trong trình duyệt. Xóa nhầm bài thì bấm **Hoàn tác**.
+- **Mở sách** `.epub`: chọn một giọng cho cả cuốn, mỗi chương thành một bài riêng, tải cả cuốn thành nhiều tệp MP3 trong một lượt.
+- **Tự lưu** trong trình duyệt. Xóa một hoặc nhiều bài, nhầm thì bấm **Hoàn tác**.
 - **Dung lượng**: xem trình duyệt đang giữ bao nhiêu, dọn bộ giọng, câu đã tạo và bản tự thu không còn dùng.
 - **Sao lưu** tất cả thành một tệp zip, hoặc **chia sẻ** một bài bằng link. Nội dung nằm trong link, không qua server.
 

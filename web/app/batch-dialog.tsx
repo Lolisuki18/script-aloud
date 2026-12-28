@@ -11,11 +11,11 @@ import { Dialog } from "./dialog";
 import { fileName } from "./export-dialog";
 import { Report } from "./report";
 
-/** Makes the MP3 files of several scripts in one go. Closing it stops the work. */
+/** Makes the MP3 files of several scripts in one go. Stopping or closing it saves what is finished. */
 export function BatchDialog({ titles, speech, onClose }: { titles: Record<string, string>; speech: ReturnType<typeof useSpeech>; onClose(): void }) {
   const ids = Object.keys(titles); // oldest first, like episodes
   const [chosen, setChosen] = useState<string[]>([]);
-  const [now, setNow] = useState<{ title: string; ratio: number } | null>(null);
+  const [now, setNow] = useState<{ title: string; ratio: number; finished: number } | null>(null);
   const [made, setMade] = useState<Made | null>(null);
   const [error, setError] = useState("");
   const isStopped = useRef(false);
@@ -26,11 +26,34 @@ export function BatchDialog({ titles, speech, onClose }: { titles: Record<string
     [],
   );
 
+  const isBusy = !!now;
+  useEffect(() => {
+    if (!isBusy) return;
+    // A sleeping computer makes nothing. The browser lets go of the lock when the page is hidden.
+    let lock: WakeLockSentinel | undefined;
+    let isOver = false;
+    const stayAwake = async () => {
+      if (document.visibilityState !== "visible") return;
+      lock = await navigator.wakeLock?.request("screen").catch(() => undefined);
+      if (isOver) void lock?.release();
+    };
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    void stayAwake();
+    document.addEventListener("visibilitychange", stayAwake);
+    addEventListener("beforeunload", warn);
+    return () => {
+      isOver = true;
+      void lock?.release();
+      document.removeEventListener("visibilitychange", stayAwake);
+      removeEventListener("beforeunload", warn);
+    };
+  }, [isBusy]);
+
   async function run() {
     isStopped.current = false;
     setMade(null);
     setError("");
-    setNow({ title: "", ratio: 0 });
+    setNow({ title: "", ratio: 0, finished: 0 });
     try {
       const result = await makeAll(ids.filter((id) => chosen.includes(id)), speech, setNow, () => isStopped.current);
       if (!result) return;
@@ -40,6 +63,7 @@ export function BatchDialog({ titles, speech, onClose }: { titles: Record<string
         download(await zip(files), `ScriptAloud - ${t("{n} bài", { n: files.length })}.zip`);
       }
       setMade(result);
+      setChosen(chosen.filter((id) => !result.files.some((f) => f.id === id))); // the rest can go on from here
     } catch (e) {
       setError(explain(t("Không xuất được tệp. Hãy thử lại hoặc chọn định dạng khác."), e));
     } finally {
@@ -64,7 +88,7 @@ export function BatchDialog({ titles, speech, onClose }: { titles: Record<string
                 }}
                 className="font-medium underline underline-offset-4"
               >
-                {t("Hủy")}
+                {now.finished ? t("Dừng và tải {n} bài đã xong", { n: now.finished }) : t("Hủy")}
               </button>
             </div>
             {/* The page shows this behind the dialog. */}
@@ -86,6 +110,7 @@ export function BatchDialog({ titles, speech, onClose }: { titles: Record<string
         )}
         <div role="status">
           {made && made.files.length > 0 && <p className="mt-3 font-medium">{t("Đã tải {n} bài.", { n: made.files.length })}</p>}
+          {made && made.files.length > 0 && chosen.length > made.failed.length && <p className="mt-1">{t("Các bài còn lại vẫn được chọn, bấm tải để làm tiếp.")}</p>}
           {made?.failed.map(({ title, reason }, i) => (
             <p key={i} className="mt-2 text-alert">
               {t("Chưa tải được “{title}”.", { title })} {reason}

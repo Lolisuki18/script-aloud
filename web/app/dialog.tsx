@@ -10,7 +10,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose():
     <dialog
       ref={dialog}
       aria-label={title}
-      onClose={onClose}
+      onClose={(e) => e.target === e.currentTarget && onClose()} // React also reports the closing of a dialog inside this one
       onClick={(e) => e.target === e.currentTarget && dialog.current!.close()}
       className="m-auto max-h-[85dvh] w-[min(30rem,calc(100vw-2rem))] overflow-hidden rounded-md bg-paper text-ink shadow-xl backdrop:bg-black/50"
     >
