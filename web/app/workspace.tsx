@@ -1,6 +1,6 @@
 "use client";
 
-import { Archive, BookOpen, CopyPlus, Download, FolderOpen, Link, ListChecks, Plus, Trash2, Undo2, X } from "lucide-react";
+import { Archive, BookOpen, CopyPlus, Download, FolderOpen, HardDrive, Link, ListChecks, Plus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
@@ -18,6 +18,7 @@ import { Dialog } from "./dialog";
 import { Menu } from "./menu";
 import { Report } from "./report";
 import { Rich } from "./rich";
+import { StorageDialog } from "./storage-dialog";
 import { Studio } from "./studio";
 
 /** The script that was deleted last. `blank` is the empty one that took its place, if it was the only one. */
@@ -32,6 +33,7 @@ export function Workspace() {
   const [note, setNote] = useState("");
   const [trash, setTrash] = useState<Trash | null>(null); // until the next one is deleted or the page closes
   const [isBatch, setIsBatch] = useState(false);
+  const [isMeasuring, setIsMeasuring] = useState(false); // the storage in use
   const [isChoosing, setIsChoosing] = useState(false); // a sample
   const [round, setRound] = useState(0); // opens the script again when its files came from a backup
   const speech = useSpeech(); // kept here so changing scripts does not load the models again
@@ -229,6 +231,7 @@ export function Workspace() {
             { Icon: Link, label: t("Chép link chia sẻ"), onPick: share },
             { Icon: ListChecks, label: t("Tải nhiều bài"), onPick: () => setIsBatch(true) },
             { Icon: Archive, label: t("Sao lưu tất cả"), onPick: backup },
+            { Icon: HardDrive, label: t("Dung lượng"), onPick: () => setIsMeasuring(true) },
             { Icon: Trash2, label: t("Xóa bài"), onPick: remove },
           ]}
         />
@@ -272,6 +275,7 @@ export function Workspace() {
         onTitle={(title) => setShelf((s) => (s.titles[s.open] === title ? s : { ...s, titles: { ...s.titles, [s.open]: title } }))}
       />
       {isBatch && <BatchDialog titles={shelf.titles} speech={speech} onClose={() => setIsBatch(false)} />}
+      {isMeasuring && <StorageDialog trashed={trash?.work} onClose={() => setIsMeasuring(false)} />}
       {isChoosing && (
         <Dialog title={t("Bài mẫu")} onClose={() => setIsChoosing(false)}>
           <p className="text-sm text-faded">{t("Mở thành bài riêng, bài bạn đang viết vẫn còn nguyên.")}</p>

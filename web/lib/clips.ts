@@ -1,7 +1,7 @@
 /** Keeps recordings between visits, as 16-bit sound in IndexedDB. */
 const STORE = "clips";
 /** Lines the user recorded cannot be made again, so they are never dropped.
- *  shortcut: they stay even when their script is deleted, clean them up when people record hours. */
+ *  They stay when their script is deleted, until the user clears them in StorageDialog. */
 const KEEP = Infinity;
 const MAX_BYTES = 500e6; // about 3 hours of speech
 
@@ -34,6 +34,33 @@ function dropOldest(db: IDBDatabase) {
     if (total > MAX_BYTES && used !== KEEP) store.delete(at.primaryKey);
     at.continue();
   };
+}
+
+export type ClipInfo = { key: string; bytes: number; isPrecious: boolean };
+
+/** Every recording, without loading the sound. Throws if storage is blocked. */
+export async function listClips(): Promise<ClipInfo[]> {
+  const cursor = (await open()).transaction(STORE).objectStore(STORE).index("used").openKeyCursor();
+  const found: ClipInfo[] = [];
+  return new Promise((resolve, reject) => {
+    cursor.onerror = () => reject(cursor.error);
+    cursor.onsuccess = () => {
+      const at = cursor.result;
+      if (!at) return resolve(found);
+      const [used, bytes] = at.key as [number, number];
+      found.push({ key: String(at.primaryKey), bytes, isPrecious: used === KEEP });
+      at.continue();
+    };
+  });
+}
+
+export async function deleteClips(keys: string[]): Promise<void> {
+  const deleting = (await open()).transaction(STORE, "readwrite");
+  for (const key of keys) deleting.objectStore(STORE).delete(key);
+  await new Promise((resolve, reject) => {
+    deleting.oncomplete = resolve;
+    deleting.onabort = () => reject(deleting.error);
+  });
 }
 
 /** Storage can be blocked or full. Then lines are simply read again next time. */
