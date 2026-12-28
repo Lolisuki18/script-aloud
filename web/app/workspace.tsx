@@ -1,18 +1,19 @@
 "use client";
 
-import { Archive, BookOpen, CopyPlus, Download, FolderOpen, Link, Plus, Trash2, Undo2, X } from "lucide-react";
+import { Archive, BookOpen, CopyPlus, Download, FolderOpen, Link, ListChecks, Plus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
 import { loadClip, saveClip } from "@/lib/clips";
 import { download } from "@/lib/download";
 import { t } from "@/lib/i18n";
 import { readScriptFile } from "@/lib/import";
-import { type Media, deleteMedia, loadMedia, saveMedia } from "@/lib/media";
+import { KNOWN_ID, type Media, deleteMedia, loadMedia, saveMedia } from "@/lib/media";
 import { explain } from "@/lib/report";
 import { firstScript, samples } from "@/lib/samples";
-import { EMPTY, type Work, deleteWork, loadShelf, loadWork, newId, nextEpisode, rememberOpen, saveWork, titleOf } from "@/lib/saved";
+import { EMPTY, type Work, deleteWork, loadKnown, loadShelf, loadWork, newId, nextEpisode, recognise, rememberOpen, saveKnown, saveWork, titleOf } from "@/lib/saved";
 import { fromHash, isShared, toHash } from "@/lib/share";
 import { useSpeech } from "@/lib/use-speech";
+import { BatchDialog } from "./batch-dialog";
 import { Dialog } from "./dialog";
 import { Menu } from "./menu";
 import { Report } from "./report";
@@ -30,6 +31,7 @@ export function Workspace() {
   const picker = useRef<HTMLInputElement>(null);
   const [note, setNote] = useState("");
   const [trash, setTrash] = useState<Trash | null>(null); // until the next one is deleted or the page closes
+  const [isBatch, setIsBatch] = useState(false);
   const [isChoosing, setIsChoosing] = useState(false); // a sample
   const [round, setRound] = useState(0); // opens the script again when its files came from a backup
   const speech = useSpeech(); // kept here so changing scripts does not load the models again
@@ -77,12 +79,19 @@ export function Workspace() {
   }
 
   async function openBackup(file: File) {
-    const { works, clips, media } = await readBackup(new Uint8Array(await file.arrayBuffer()));
+    const { works, clips, media, known, knownMedia } = await readBackup(new Uint8Array(await file.arrayBuffer()));
     let isComplete = true;
     // A line recorded again after the backup was made stays as it is.
     for (const [key, clip] of clips) if (!(await loadClip(key))) isComplete = (await saveClip(key, clip, true)) && isComplete;
+    const mine = loadKnown();
+    for (const [name, role] of Object.entries(known)) {
+      if (Object.hasOwn(mine, name)) continue;
+      const face = knownMedia.find((m) => m.slot === `face/${name}`);
+      if (face) isComplete = (await saveMedia(KNOWN_ID, face.slot, face.file)) && isComplete;
+      isComplete = !!saveKnown(name, role) && isComplete;
+    }
     if (!(await add(works, { media }))) return;
-    say(t("Đã mở lại {n} bài từ bản sao lưu.", { n: works.length }), isComplete ? "" : t("Trình duyệt không còn chỗ, nên thiếu một số câu bạn tự thu."));
+    say(t("Đã mở lại {n} bài từ bản sao lưu.", { n: works.length }), isComplete ? "" : t("Trình duyệt không còn chỗ, nên thiếu một số câu bạn tự thu hoặc nhân vật đã lưu."));
   }
 
   async function openFile(file: File | undefined) {
@@ -91,7 +100,10 @@ export function Workspace() {
       if (/\.zip$/i.test(file.name)) return await openBackup(file);
       const script = (await readScriptFile(file)).trim();
       if (!script) return say("", t("Tệp {name} không có chữ nào.", { name: file.name }));
-      await add([{ ...EMPTY, name: file.name.replace(/\.\w+$/, ""), script }], { allowCopy: true });
+      const work = { ...EMPTY, name: file.name.replace(/\.\w+$/, ""), script };
+      const edits = recognise(EMPTY, work, loadKnown());
+      const faces = (await loadMedia(KNOWN_ID)).filter(({ slot }) => Object.hasOwn(edits, slot.slice("face/".length)));
+      await add([{ ...work, edits }], { allowCopy: true, media: [faces] });
     } catch (e) {
       const type = file.name.match(/\.\w+$/)?.[0] ?? "";
       say("", explain(t("Không đọc được tệp {name}. Hãy dùng tệp .txt, .docx, .srt hoặc bản sao lưu .zip.", { name: file.name }), e, t("Không đọc được tệp {name}.", { name: type })));
@@ -103,7 +115,7 @@ export function Workspace() {
       const ids = Object.keys(shelf.titles);
       const works = ids.map(loadWork);
       const today = new Date().toLocaleDateString("sv"); // 2026-12-31
-      download(await makeBackup(works, loadClip, await Promise.all(ids.map(loadMedia))), `script-aloud-${today}.zip`);
+      download(await makeBackup(works, loadClip, await Promise.all(ids.map(loadMedia)), loadKnown(), await loadMedia(KNOWN_ID)), `script-aloud-${today}.zip`);
       say(t("Đã tải bản sao lưu của {n} bài. Bấm Mở tệp để mở lại, kể cả trên máy khác.", { n: works.length }));
     } catch (e) {
       say("", explain(t("Không tạo được bản sao lưu. Hãy thử lại."), e));
@@ -215,6 +227,7 @@ export function Workspace() {
             { Icon: CopyPlus, label: t("Tập tiếp theo"), isPhoneOnly: true, onPick: startNextEpisode },
             { Icon: FolderOpen, label: t("Mở tệp"), isPhoneOnly: true, onPick: () => picker.current!.click() },
             { Icon: Link, label: t("Chép link chia sẻ"), onPick: share },
+            { Icon: ListChecks, label: t("Tải nhiều bài"), onPick: () => setIsBatch(true) },
             { Icon: Archive, label: t("Sao lưu tất cả"), onPick: backup },
             { Icon: Trash2, label: t("Xóa bài"), onPick: remove },
           ]}
@@ -258,6 +271,7 @@ export function Workspace() {
         speech={speech}
         onTitle={(title) => setShelf((s) => (s.titles[s.open] === title ? s : { ...s, titles: { ...s.titles, [s.open]: title } }))}
       />
+      {isBatch && <BatchDialog titles={shelf.titles} speech={speech} onClose={() => setIsBatch(false)} />}
       {isChoosing && (
         <Dialog title={t("Bài mẫu")} onClose={() => setIsChoosing(false)}>
           <p className="text-sm text-faded">{t("Mở thành bài riêng, bài bạn đang viết vẫn còn nguyên.")}</p>

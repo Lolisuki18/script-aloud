@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowUpDown, AudioLines, Bell, BellRing, BookA, Clock, CloudLightning, CloudRain, DoorClosed, Download, FileOutput, Footprints, Gauge, GraduationCap,
+  ArrowUpDown, AudioLines, Bell, BellRing, BookA, Bookmark, BookmarkCheck, Clock, CloudLightning, CloudRain, DoorClosed, Download, FileOutput, Footprints, Gauge, GraduationCap,
   HeartPulse, LoaderCircle, type LucideIcon, Mic, Music as MusicNote, PartyPopper, Pause, Pencil, Phone, Play, Plus, Rabbit, RotateCcw, Sparkles, Timer, Turtle,
   Undo2, Upload, User, Users, Volume1, Volume2, VolumeX, WandSparkles, Waves, Wind,
 } from "lucide-react";
@@ -10,16 +10,17 @@ import { SAMPLE_RATE, decodeMusic } from "@/lib/audio";
 import { castDialogue } from "@/lib/casting";
 import { saveClip } from "@/lib/clips";
 import { UserError, t, uiLang } from "@/lib/i18n";
-import { type Slot, loadMedia, moveMedia, saveMedia } from "@/lib/media";
+import { type Slot, KNOWN_ID, copyMedia, loadMedia, moveMedia, saveMedia } from "@/lib/media";
 import { explain } from "@/lib/report";
+import { isMic, requester } from "@/lib/requests";
 import { samples } from "@/lib/samples";
-import { REPEATS, type Role, type Work, castOf, loadWork, renameRole, saveWork, titleOf } from "@/lib/saved";
+import { REPEATS, type Role, type Work, castOf, loadKnown, loadWork, recognise, renameRole, saveKnown, saveWork, titleOf } from "@/lib/saved";
 import {
-  type Cue, MIC, NARRATOR, OFF, SOUND, SOUNDS, STYLES, applyReadings, chapters, micKey, micRequest, newLine, parseReadings, parseScript, rowsOf,
+  type Cue, MIC, NARRATOR, OFF, SOUNDS, STYLES, chapters, micKey, newLine, parseScript, rowsOf,
   splitTags,
 } from "@/lib/script";
 import { type Clips, LETTERS_PER_SECOND, type Music, buildSteps, subtitles } from "@/lib/timeline";
-import { type Progress, isMic, useRecorder } from "@/lib/use-recorder";
+import { type Progress, useRecorder } from "@/lib/use-recorder";
 import type { useSpeech } from "@/lib/use-speech";
 import type { Look } from "@/lib/video";
 import { ArrangeDialog } from "./arrange-dialog";
@@ -33,7 +34,6 @@ import { type Trial, VoiceDialog, VoicePicker, voiceName } from "./voice-picker"
 
 const MARKERS = ["#ffe14d", "#8debb0", "#ff9fc6", "#8fd0ff", "#ffb672", "#c7b2ff"];
 const NO_MARKER = "#c3ccd4"; // a sound effect outside any role
-const SLOW = 0.75;
 
 /** People see the narrator in their own language. The Vietnamese name is what is saved. */
 const nameOf = (speaker: string) => (speaker === NARRATOR ? t("Người kể") : speaker);
@@ -54,7 +54,14 @@ const SOUND_ICONS: Record<keyof typeof SOUNDS, LucideIcon> = {
   applause: PartyPopper,
 };
 
-type Media = { music: Music | null; image: ImageBitmap | null; faces: Record<string, ImageBitmap> };
+type Media = {
+  music: Music | null;
+  image: ImageBitmap | null;
+  faces: Record<string, ImageBitmap>;
+  /** Tells the picture of a role from another one. */
+  stamps: Record<string, string>;
+  isLoaded: boolean;
+};
 /** Opens a file and returns how it changes what is shown. Fails if it is not a sound or a picture. */
 async function placeFile(slot: Slot, file: File | null): Promise<(media: Media) => Media> {
   if (slot === "music") {
@@ -65,8 +72,10 @@ async function placeFile(slot: Slot, file: File | null): Promise<(media: Media) 
   if (slot === "image") return (media) => ({ ...media, image });
   const speaker = slot.slice("face/".length);
   return (media) => {
-    const others = Object.entries(media.faces).filter(([name]) => name !== speaker);
-    return { ...media, faces: Object.fromEntries(image ? [...others, [speaker, image]] : others) };
+    const others = <V,>(all: Record<string, V>) => Object.fromEntries(Object.entries(all).filter(([name]) => name !== speaker));
+    const [faces, stamps] = [others(media.faces), others(media.stamps)];
+    if (!image) return { ...media, faces, stamps };
+    return { ...media, faces: { ...faces, [speaker]: image }, stamps: { ...stamps, [speaker]: `${file.name} ${file.size}` } };
   };
 }
 
@@ -83,8 +92,13 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   const { id, speech, onTitle } = props;
   const [work, setWork] = useState(() => loadWork(id));
   const { name, script, oneVoice, edits, readings, gap, study, volume, videoStyle } = work;
-  const change = (part: Partial<Work>) => setWork((w) => ({ ...w, ...part }));
-  const [{ music, image, faces }, setMedia] = useState<Media>({ music: null, image: null, faces: {} });
+  const [known, setKnown] = useState(loadKnown);
+  function change(part: Partial<Work>) {
+    const found = "script" in part || "oneVoice" in part ? recognise(work, { ...work, ...part }, known) : {};
+    setWork((w) => ({ ...w, ...part, edits: { ...(part.edits ?? w.edits), ...found } }));
+    for (const name of Object.keys(found)) if (known[name].face) void takeKnownFace(name);
+  }
+  const [{ music, image, faces, stamps, isLoaded }, setMedia] = useState<Media>({ music: null, image: null, faces: {}, stamps: {}, isLoaded: false });
   const look: Look = { style: videoStyle, image, faces };
   const [castNote, setCastNote] = useState<{ text: string; before?: string; renamed?: { from: string; to: string } } | null>(null);
   const [touched, setTouched] = useState<{ speaker: string; left: number; top: number } | null>(null); // the name clicked in the script
@@ -102,11 +116,12 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   }, [id, work]);
   useEffect(() => {
     let isGone = false;
-    void loadMedia(id).then((saved) =>
-      saved.forEach(({ slot, file }) =>
-        placeFile(slot, file).then((place) => isGone || setMedia(place), (e) => console.warn("Could not open a saved file", e)),
-      ),
-    );
+    void loadMedia(id).then(async (saved) => {
+      await Promise.all(
+        saved.map(({ slot, file }) => placeFile(slot, file).then((place) => isGone || setMedia(place), (e) => console.warn("Could not open a saved file", e))),
+      );
+      if (!isGone) setMedia((media) => ({ ...media, isLoaded: true }));
+    });
     return () => {
       isGone = true;
     };
@@ -115,22 +130,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
 
   const cues = useMemo(() => parseScript(script, oneVoice), [script, oneVoice]);
   const cast = useMemo(() => castOf(cues, edits), [cues, edits]);
-  const requestOf = useMemo(() => {
-    const map = parseReadings(readings);
-    return (cue: Cue, { voice, speed }: Role) => {
-      const pace = (cue.pace ?? 1) * (study.slow ? SLOW : 1);
-      return { text: applyReadings(cue.text, map), voice, speed: Math.min(1.6, Math.max(0.5, speed * pace)) };
-    };
-  }, [readings, study.slow]);
-  const requests = useMemo(
-    () =>
-      cues.map((cue) => {
-        if (cue.sound) return { text: cue.sound, voice: SOUND, speed: 1 };
-        const role = cast[cue.speaker];
-        return role.voice === MIC ? micRequest(cue) : requestOf(cue, role);
-      }),
-    [cues, cast, requestOf],
-  );
+  const requestOf = useMemo(() => requester(readings, study.slow), [readings, study.slow]);
+  const requests = useMemo(() => cues.map((cue) => requestOf(cue, cast[cue.speaker])), [cues, cast, requestOf]);
   const keys = useMemo(() => requests.map((r) => JSON.stringify(r)), [requests]);
   const { clips, busyKey, progress, error, setError, record, make, add, stop } = useRecorder(speech, keys, requests);
   // While listening, a line you still have to record is silent, so you can say it out loud.
@@ -141,10 +142,13 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
     });
     return { ...clips, ...mine };
   }, [cues, requests, keys, clips]);
-  const steps = useMemo(() => buildSteps(cues, keys, heard, gap, study), [cues, keys, heard, gap, study]);
+  const steps = useMemo(() => buildSteps(cues, keys, heard, gap, study, cast), [cues, keys, heard, gap, study, cast]);
 
   const editRole = (speaker: string, role: Partial<Role>) => change({ edits: { ...edits, [speaker]: { ...edits[speaker], ...role } } });
   const speakers = Object.keys(cast);
+  /** Who gets a button for a new line. A script without roles offers the kept characters. */
+  const named = speakers.filter((s) => s !== NARRATOR);
+  const names = named.length ? named : Object.keys(known).filter((s) => s !== NARRATOR);
   const markerOf = (speaker: string) => MARKERS[speakers.indexOf(speaker) % MARKERS.length] ?? NO_MARKER;
   const colors = useMemo(() => {
     const names = Object.keys(cast);
@@ -165,6 +169,40 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
     if (file) void navigator.storage?.persist?.(); // ask the browser not to clear these on its own
     if (!(await saveMedia(id, slot, file))) throw new UserError(t("Trình duyệt không lưu được tệp này, nên lần sau bạn phải chọn lại."));
   }
+  /** Takes the picture of a kept character, or takes the picture away if they have none. */
+  async function takeKnownFace(speaker: string) {
+    const slot: Slot = `face/${speaker}`;
+    try {
+      const saved = known[speaker].face ? (await loadMedia(KNOWN_ID)).find((m) => m.slot === slot) : undefined;
+      await keepFile(slot, saved?.file ?? null);
+    } catch (e) {
+      setError(e instanceof UserError ? e.message : t("Không mở được ảnh đã lưu của {name}.", { name: speaker }));
+    }
+  }
+  function takeKnown(speaker: string) {
+    const { voice, speed, volume } = known[speaker];
+    editRole(speaker, { voice, speed, volume });
+    void takeKnownFace(speaker);
+  }
+  async function keepCharacter(speaker: string) {
+    const isCopied = await copyMedia(id, KNOWN_ID, `face/${speaker}`);
+    const all = saveKnown(speaker, { ...cast[speaker], face: isCopied ? (stamps[speaker] ?? "") : "" });
+    if (all) setKnown(all);
+    if (!all || (!isCopied && stamps[speaker])) setError(t("Trình duyệt không còn chỗ lưu. Hãy xóa bớt bài cũ rồi thử lại."));
+  }
+  function forgetCharacter(speaker: string) {
+    const all = saveKnown(speaker, null);
+    if (all) setKnown(all);
+    void saveMedia(KNOWN_ID, `face/${speaker}`, null);
+  }
+  function kinship(speaker: string): Kinship {
+    const saved = Object.hasOwn(known, speaker) && known[speaker];
+    if (!saved) return "new";
+    const { voice, speed, volume } = cast[speaker];
+    const isSameFace = !isLoaded || saved.face === (stamps[speaker] ?? "");
+    return saved.voice === voice && saved.speed === speed && saved.volume === volume && isSameFace ? "same" : "different";
+  }
+
   async function pickMusic(file: File | null) {
     setError("");
     try {
@@ -207,7 +245,8 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
       if (cue.speaker === from && isMic(requests[i]) && clips[keys[i]]) void keepVoice(micKey({ ...cue, speaker: to }), clips[keys[i]]);
     });
     void moveMedia(id, `face/${from}`, `face/${to}`);
-    setMedia((media) => ({ ...media, faces: Object.fromEntries(Object.entries(media.faces).map(([name, face]) => [name === from ? to : name, face])) }));
+    const moved = <V,>(all: Record<string, V>) => Object.fromEntries(Object.entries(all).map(([name, value]) => [name === from ? to : name, value]));
+    setMedia((media) => ({ ...media, faces: moved(media.faces), stamps: moved(media.stamps) }));
     change(next);
     setTouched(null);
     setCastNote({ text: t("Đã đổi {from} thành {to}. Chỗ lời thoại nhắc tên vẫn như cũ.", { from, to }), renamed: { from, to } });
@@ -221,19 +260,19 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
   }
 
   // The script can change while its last lines are recorded, so an export reads the newest one.
-  const latest = useRef({ title, script, cues, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf });
+  const latest = useRef({ title, script, cues, cast, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf });
   useEffect(() => {
-    latest.current = { title, script, cues, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf };
+    latest.current = { title, script, cues, cast, keys, requests, gap, study, music, volume, look, colorOf: markerOf, nameOf };
   });
   async function getTake(): Promise<Take | null> {
     const ready = await record();
     if (!ready) return null;
-    const { cues, keys, requests, gap, study, ...rest } = latest.current;
+    const { cues, cast, keys, requests, gap, study, ...rest } = latest.current;
     const missing = cues.filter((_, i) => isMic(requests[i]) && !ready[keys[i]]);
     if (missing.length) {
       throw new UserError(t("Còn {n} câu của {name} chưa thu.", { n: missing.length, name: nameOf(missing[0].speaker) }));
     }
-    return { ...rest, cues, clips: ready, steps: buildSteps(cues, keys, ready, gap, study) };
+    return { ...rest, cues, clips: ready, steps: buildSteps(cues, keys, ready, gap, study, cast) };
   }
   async function quickSave() {
     setIsSaving(true);
@@ -438,14 +477,12 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
             )}
           </div>
           {/* Stays in reach above the player bar while someone writes. */}
-          {!oneVoice && speakers.some((s) => s !== NARRATOR) && (
+          {!oneVoice && names.length > 0 && (
             <div role="group" aria-label={t("Thêm câu thoại")} className="bottom-24 z-10 -ml-1 flex items-center gap-2 overflow-x-auto bg-paper p-1 pt-3 text-sm group-has-[#script:focus]/sheet:sticky">
               <span aria-hidden className="shrink-0 text-faded">
                 {t("Thêm câu:")}
               </span>
-              {speakers
-                .filter((s) => s !== NARRATOR)
-                .map((speaker) => (
+              {names.map((speaker) => (
                   <button
                     key={speaker}
                     type="button"
@@ -458,7 +495,7 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                     <Plus className="size-3.5" />
                     {speaker}
                   </button>
-                ))}
+              ))}
             </div>
           )}
         </section>
@@ -485,6 +522,10 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
                 marker={markerOf(speaker)}
                 onRename={speaker === NARRATOR ? undefined : (to) => rename(speaker, to)}
                 trial={trialOf(speaker)}
+                kinship={kinship(speaker)}
+                onKeep={() => keepCharacter(speaker)}
+                onForget={() => forgetCharacter(speaker)}
+                onTake={() => takeKnown(speaker)}
                 onChange={(role) => editRole(speaker, role)}
               />
             ))}
@@ -817,6 +858,23 @@ function RoleName({ name, marker, onRename }: { name: string; marker: string; on
   );
 }
 
+/** Whether a role is kept for every script, and still the same there. */
+type Kinship = "new" | "same" | "different";
+
+function RoleSlider(props: { Icon: LucideIcon; label: string; min: number; max: number; value: number; shown: string; onChange(value: number): void }) {
+  const { Icon, label, min, max, value, shown, onChange } = props;
+  return (
+    <label className="mt-3 flex items-center gap-3 text-sm">
+      <span className="flex w-24 items-center gap-1.5">
+        <Icon className="text-faded" />
+        {label}
+      </span>
+      <input type="range" min={min} max={max} step={0.1} value={value} onChange={(e) => onChange(Number(e.target.value))} className="min-w-0 flex-1 accent-ink" />
+      <span className="w-10 text-right tabular-nums">{shown}</span>
+    </label>
+  );
+}
+
 function CastMember(props: {
   name: string;
   role: Role;
@@ -828,12 +886,38 @@ function CastMember(props: {
   /** False if the name cannot be used. Missing for the narrator, whose name is not in the script. */
   onRename?(to: string): boolean;
   trial?: Trial;
+  kinship: Kinship;
+  onKeep(): void;
+  onForget(): void;
+  /** Use the voice and picture that were kept. */
+  onTake(): void;
   onChange(role: Partial<Role>): void;
 }) {
-  const { name, role, marker, lines, clips, onRecord, onRename, trial, onChange } = props;
+  const { name, role, marker, lines, clips, onRecord, onRename, trial, kinship, onKeep, onForget, onTake, onChange } = props;
+  const keepLabel = kinship === "same" ? t("Bỏ lưu {name}", { name }) : t("Lưu {name} để dùng cho bài khác", { name });
   return (
     <li className="rounded-md bg-paper p-4 shadow-sm">
-      <RoleName name={name} marker={marker} onRename={onRename} />
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <RoleName name={name} marker={marker} onRename={onRename} />
+        </div>
+        {kinship !== "different" && (
+          <button type="button" aria-label={keepLabel} title={keepLabel} onClick={kinship === "same" ? onForget : onKeep} className="-m-1.5 rounded-sm p-2 text-faded hover:text-ink">
+            {kinship === "same" ? <BookmarkCheck className="text-ink" /> : <Bookmark />}
+          </button>
+        )}
+      </div>
+      {kinship === "different" && (
+        <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-sm">
+          <span className="text-faded">{t("Khác bản đã lưu:")}</span>
+          <button type="button" onClick={onTake} className="font-medium underline underline-offset-4">
+            {t("Dùng bản đã lưu")}
+          </button>
+          <button type="button" onClick={onKeep} className="font-medium underline underline-offset-4">
+            {t("Lưu bản này")}
+          </button>
+        </p>
+      )}
       <VoicePicker speaker={name} value={role.voice} trial={trial} onChange={(voice) => onChange({ voice })} />
       {role.voice === MIC ? (
         <button type="button" aria-haspopup="dialog" onClick={onRecord} className="mt-3 flex w-full items-center justify-center gap-2 rounded-md bg-ink px-3 py-2.5 text-sm font-semibold text-paper">
@@ -841,23 +925,9 @@ function CastMember(props: {
           {t("Thu âm ({done} / {total} câu)", { done: lines.filter((l) => clips[l.key]).length, total: lines.length })}
         </button>
       ) : (
-        <label className="mt-3 flex items-center gap-3 text-sm">
-          <span className="flex items-center gap-1.5">
-          <Gauge className="text-faded" />
-          {t("Tốc độ")}
-        </span>
-          <input
-            type="range"
-            min={0.7}
-            max={1.4}
-            step={0.1}
-            value={role.speed}
-            onChange={(e) => onChange({ speed: Number(e.target.value) })}
-            className="min-w-0 flex-1 accent-ink"
-          />
-          <span className="w-8 text-right tabular-nums">{role.speed.toFixed(1)}×</span>
-        </label>
+        <RoleSlider Icon={Gauge} label={t("Tốc độ")} min={0.7} max={1.4} value={role.speed} shown={`${role.speed.toFixed(1)}×`} onChange={(speed) => onChange({ speed })} />
       )}
+      <RoleSlider Icon={Volume2} label={t("Âm lượng")} min={0.3} max={2} value={role.volume} shown={`${Math.round(role.volume * 100)}%`} onChange={(volume) => onChange({ volume })} />
     </li>
   );
 }

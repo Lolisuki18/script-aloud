@@ -27,7 +27,7 @@ export type Take = {
   nameOf(speaker: string): string;
 };
 
-const fileName = (name: string) => name.replace(/[\\/:*?"<>|\p{Cc}]/gu, " ").replace(/\s+/g, " ").trim().replace(/\.+$/, "") || "script-aloud";
+export const fileName = (name: string) => name.replace(/[\\/:*?"<>|\p{Cc}]/gu, " ").replace(/\s+/g, " ").trim().replace(/\.+$/, "") || "script-aloud";
 
 const mixOf = (t: Take) => render(t.steps, t.clips, t.music, t.volume);
 
