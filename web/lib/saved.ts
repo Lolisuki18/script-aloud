@@ -193,13 +193,76 @@ export function savePlace(id: string, step: number, offset: number) {
   } catch {}
 }
 
-/** The next chapter of the same book. If the book was opened twice, the one that was opened together with this one. */
-export function nextChapter(works: [id: string, work: Work][], id: string): string | undefined {
-  const at = works.findIndex(([other]) => other === id);
-  const { album, track } = works[at][1];
-  if (!track) return;
-  const later = [...works.slice(at + 1), ...works.slice(0, at)].filter(([, w]) => w.album === album && w.track > track);
-  return later.sort(([, a], [, b]) => a.track - b.track)[0]?.[0];
+type Chapter = Pick<Work, "album" | "track">;
+
+/** The chapters of each book together and in order. Other scripts stand alone. A book that was opened twice stays two books. */
+export function groupBooks(works: [id: string, chapter: Chapter][]): string[][] {
+  const groups: [id: string, chapter: Chapter][][] = [];
+  const latest = new Map<string, (typeof groups)[number]>();
+  for (const work of works) {
+    const { album, track } = work[1];
+    const book = track ? latest.get(album) : undefined;
+    if (book && book.every(([, c]) => c.track !== track)) {
+      book.push(work);
+      continue;
+    }
+    const group = [work];
+    groups.push(group);
+    if (track) latest.set(album, group);
+  }
+  return groups.map((group) => group.sort(([, a], [, b]) => a.track - b.track).map(([id]) => id));
+}
+
+const chapterCache = new Map<string, Chapter>(); // the book of a script never changes
+function chapterOf(id: string): Chapter {
+  let chapter = chapterCache.get(id);
+  if (!chapter) {
+    const { album, track } = loadWork(id);
+    chapterCache.set(id, (chapter = { album, track }));
+  }
+  return chapter;
+}
+
+/** One script, or a book with more than one chapter in `ids`. */
+export type Shelved = { name: string; ids: string[] };
+export const shelve = (titles: Record<string, string>): Shelved[] =>
+  groupBooks(Object.keys(titles).map((id) => [id, chapterOf(id)])).map((ids) => ({ name: (ids.length > 1 && chapterOf(ids[0]).album) || titles[ids[0]], ids }));
+
+/** The book is already named above its chapters. */
+export const chapterTitle = (id: string, title: string) => title.replace(` - ${chapterOf(id).album}`, "");
+
+const READING = "script-aloud-reading"; // the chapter that was open last, by book
+
+function loadReading(): Record<string, unknown> {
+  try {
+    return object(JSON.parse(localStorage.getItem(READING) ?? "{}"));
+  } catch {
+    return {};
+  }
+}
+
+/** Where to go on in a book. */
+export function resume({ ids }: Shelved): string {
+  const last = loadReading()[chapterOf(ids[0]).album];
+  return ids.find((id) => id === last) ?? ids[0];
+}
+
+export const RATES = [0.75, 1, 1.25, 1.5, 2];
+const RATE = "script-aloud-rate";
+
+/** How fast to play while listening. Files keep their own speed. */
+export function loadRate(): number {
+  try {
+    return RATES.find((r) => String(r) === localStorage.getItem(RATE)) ?? 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function saveRate(rate: number) {
+  try {
+    localStorage.setItem(RATE, String(rate));
+  } catch {}
 }
 
 /** Returns false if the browser refused, because storage is full or blocked. */
@@ -244,6 +307,8 @@ export const newId = () => String((lastId = Math.max(Date.now(), lastId + 1)));
 export function rememberOpen(id: string) {
   try {
     localStorage.setItem(OPEN, id);
+    const { album, track } = chapterOf(id);
+    if (track) localStorage.setItem(READING, JSON.stringify({ ...loadReading(), [album]: id }));
   } catch {}
 }
 

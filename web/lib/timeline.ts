@@ -60,7 +60,7 @@ export function stepAt(steps: Step[], time: number): number {
 
 /** How long to go on making lines before playing from `time`, so that it does not stop between them.
  *  `slowness` is the seconds it takes to make one second of speech. Infinite until that is known. */
-export function waitFor(steps: Step[], clips: Clips, slowness = Infinity, from: number, time: number): number {
+export function waitFor(steps: Step[], clips: Clips, slowness = Infinity, from: number, time: number, rate = 1): number {
   const seen = new Set<string>();
   let making = 0;
   let wait = 0;
@@ -68,7 +68,7 @@ export function waitFor(steps: Step[], clips: Clips, slowness = Infinity, from: 
     if (clips[key] || seen.has(key)) continue;
     seen.add(key);
     making += length * slowness * 1.15; // a little slower while it plays
-    wait = Math.max(wait, making - (start - time));
+    wait = Math.max(wait, making - (start - time) / rate);
   }
   return wait;
 }

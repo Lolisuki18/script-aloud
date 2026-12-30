@@ -9,6 +9,7 @@ type Pending = { resolve(audio: Float32Array<ArrayBuffer>): void; reject(error: 
 export function useSpeech() {
   const worker = useRef<Worker>(null);
   const pending = useRef<Pending>(null);
+  const making = useRef(new Map<string, Promise<Float32Array<ArrayBuffer>>>());
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [download, setDownload] = useState<{ loaded: number; total: number } | null>(null);
   const agreed = useRef(new Set<string>());
@@ -49,8 +50,13 @@ export function useSpeech() {
   // Another script may still be waiting for its last line.
   const say = useCallback(
     (request: SpeechRequest) => {
+      // A chapter can open while its first lines are still being prepared.
+      const key = JSON.stringify(request);
+      const same = making.current.get(key);
+      if (same) return same;
       const answer = queue.current.then(() => ask(request));
-      queue.current = answer.catch(() => {});
+      making.current.set(key, answer);
+      queue.current = answer.catch(() => {}).then(() => making.current.delete(key));
       return answer;
     },
     [ask],

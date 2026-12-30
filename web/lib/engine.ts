@@ -1,4 +1,4 @@
-import { SAMPLE_RATE, amplify, encodeWav } from "./audio";
+import { SAMPLE_RATE, amplify, encodeWav, stretch } from "./audio";
 import { loopOf } from "./sounds";
 import { AMBIENCE_GLIDE, type Clips, type Music, type Step, waitFor } from "./timeline";
 
@@ -24,6 +24,8 @@ type Score = {
   slowness?: number;
   /** Play every line as soon as it is there. */
   isEager: boolean;
+  /** 2 plays twice as fast. Music and ambience keep their speed. */
+  rate: number;
 };
 
 /** Plays one line after another, so listening can start before every line is recorded. */
@@ -35,7 +37,9 @@ export class Engine {
   onEnd: () => void = () => {};
   private key = "";
   private startedAt = 0;
-  private score: Score = { steps: [], clips: {}, music: null, volume: 0, isEager: false };
+  /** Of the line being read. */
+  private rate = 1;
+  private score: Score = { steps: [], clips: {}, music: null, volume: 0, isEager: false, rate: 1 };
   private context?: AudioContext;
   /** Browsers give the lock screen and headphone buttons only to a page with an audio element longer than 5 seconds. */
   private carrier?: HTMLAudioElement;
@@ -57,24 +61,29 @@ export class Engine {
     if (this.mode === "waiting" && score.clips[key]) this.play();
     if (this.mode !== "playing") return;
     if (key !== this.key) this.pause(); // the line being read was changed
-    else if (score.steps[this.step].volume !== before.steps[this.step]?.volume) this.play(this.step, this.context!.currentTime - this.startedAt);
+    else if (score.steps[this.step].volume !== before.steps[this.step]?.volume || score.rate !== this.rate) this.play(this.step, this.elapsed);
     else if (score.music !== before.music) this.startMusic();
     else if (score.volume !== before.volume) this.duck();
     if (this.mode === "playing") this.setAmbience(score.steps[this.step].ambience);
+  }
+
+  /** Seconds of the timeline since the step being read began. */
+  private get elapsed(): number {
+    return (this.context!.currentTime - this.startedAt) * this.rate;
   }
 
   /** Where we are, in seconds of the whole timeline. */
   get time(): number {
     const step = this.score.steps[this.step];
     if (!step) return 0;
-    const offset = this.mode === "playing" ? this.context!.currentTime - this.startedAt : this.offset;
+    const offset = this.mode === "playing" ? this.elapsed : this.offset;
     return step.start - step.gap + Math.min(Math.max(0, offset), step.gap + step.length);
   }
 
   /** Seconds until the lines can be read without stops. */
   get wait(): number {
-    const { steps, clips, slowness, isEager } = this.score;
-    return isEager ? 0 : waitFor(steps, clips, slowness, this.step, this.time);
+    const { steps, clips, slowness, isEager, rate } = this.score;
+    return isEager ? 0 : waitFor(steps, clips, slowness, this.step, this.time, rate);
   }
 
   play(step = this.step, offset = this.offset) {
@@ -102,16 +111,19 @@ export class Engine {
       return this.setMode("waiting");
     }
 
-    const buffer = this.context.createBuffer(1, clip.length, SAMPLE_RATE);
-    buffer.copyToChannel(amplify(clip, next.volume), 0);
+    const { rate } = this.score;
+    const audio = stretch(amplify(clip, next.volume), rate);
+    const buffer = this.context.createBuffer(1, audio.length, SAMPLE_RATE);
+    buffer.copyToChannel(audio, 0);
     const source = this.context.createBufferSource();
     source.buffer = buffer;
     source.connect(this.context.destination);
     source.onended = () => this.source === source && this.play(step + 1, 0);
-    source.start(this.context.currentTime + Math.max(0, next.gap - offset), Math.max(0, offset - next.gap));
+    source.start(this.context.currentTime + Math.max(0, next.gap - offset) / rate, Math.max(0, offset - next.gap) / rate);
     this.source = source;
     this.key = next.key;
-    this.startedAt = this.context.currentTime - offset;
+    this.rate = rate;
+    this.startedAt = this.context.currentTime - offset / rate;
     this.setMode("playing");
     this.setAmbience(next.ambience);
     if (this.score.music && !this.music) this.startMusic();
@@ -221,10 +233,10 @@ export class Engine {
     if (!this.music || !step) return;
     const { gain } = this.music.gain;
     const { volume } = this.score;
-    const speech = this.startedAt + step.gap;
+    const speech = this.startedAt + step.gap / this.rate;
     gain.cancelScheduledValues(0);
     gain.setTargetAtTime(volume, this.context!.currentTime, 0.15);
     gain.setTargetAtTime(volume * 0.35, Math.max(this.context!.currentTime, speech - 0.2), 0.15);
-    gain.setTargetAtTime(volume, Math.max(this.context!.currentTime, speech + step.length), 0.15);
+    gain.setTargetAtTime(volume, Math.max(this.context!.currentTime, speech + step.length / this.rate), 0.15);
   }
 }

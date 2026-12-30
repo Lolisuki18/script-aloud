@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
-import { SAMPLE_RATE, id3, addMusic, amplify, arrange, tidyVoice } from "./audio.ts";
+import { SAMPLE_RATE, id3, addMusic, amplify, arrange, stretch, tidyVoice } from "./audio.ts";
 import { castDialogue, defaultCast, detectLang, guessGender } from "./casting.ts";
 import { LANGS, NARRATOR, SOUNDS, VOICES, applyReadings, chapters, micKey, parseReadings, newLine, parseScript, rowsOf, splitSentences, splitTags, withRows } from "./script.ts";
 import { makeBackup, readBackup } from "./backup.ts";
@@ -12,7 +12,7 @@ import { firstScript, samples } from "./samples.ts";
 import { decodeText, srtToText } from "./import.ts";
 import { splitBook } from "./epub.ts";
 import { explain, isUnexpected, reportOf } from "./report.ts";
-import { EMPTY, type Work, castOf, cleanKnown, cleanWork, nextChapter, nextEpisode, recognise, renameRole, tagsOf, titleOf } from "./saved.ts";
+import { EMPTY, type Work, castOf, cleanKnown, cleanWork, groupBooks, nextEpisode, recognise, renameRole, tagsOf, titleOf } from "./saved.ts";
 import { fromHash, toHash } from "./share.ts";
 import { loopOf, makeSound } from "./sounds.ts";
 import { type Study, waitFor, buildSteps, cutSteps, render, stepAt, subtitles, toSrt } from "./timeline.ts";
@@ -459,20 +459,34 @@ test("MP3 files say which chapter and book they are", () => {
 test("waits until the lines can be read without stops", () => {
   const steps = [0, 10, 20, 30].map((start, i) => ({ cue: i, key: `k${i % 3}`, gap: 0, start, length: 10 })); // the last one repeats the first
   const made = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, new Float32Array(1)]));
-  const wait = (clips: Record<string, Float32Array<ArrayBuffer>>, slowness?: number, from = 0, time = 0) => Math.round(waitFor(steps, clips, slowness, from, time) * 10) / 10;
+  const wait = (clips: Record<string, Float32Array<ArrayBuffer>>, slowness?: number, from = 0, time = 0, rate = 1) => Math.round(waitFor(steps, clips, slowness, from, time, rate) * 10) / 10;
   assert.equal(wait({}), Infinity); // the speed is not known yet
   assert.equal(wait(made("k0", "k1", "k2")), 0);
   assert.equal(wait({}, 2), 49); // three lines take 69 s, and the third starts at 20 s
   assert.equal(wait(made("k0"), 2), 26);
   assert.equal(wait(made("k0"), 0.5), 0); // made faster than it is read
+  assert.equal(wait(made("k0"), 0.5, 0, 0, 2), 1.5); // but not when listening at twice the speed
   assert.equal(wait(made("k1", "k2"), 2, 1, 10), 3); // a line before this one counts only where it comes back
 });
 
-test("a book goes on with its next chapter", () => {
+test("changes the speed but not the pitch", () => {
+  const tone = Float32Array.from({ length: SAMPLE_RATE }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 150 * i) / SAMPLE_RATE));
+  for (const rate of [0.75, 1.5, 2]) {
+    const out = stretch(tone, rate);
+    assert.equal(out.length, Math.round(SAMPLE_RATE / rate));
+    const middle = out.subarray(1000, -1000);
+    const waves = middle.filter((x, i) => i && x >= 0 && middle[i - 1] < 0).length;
+    assert.ok(Math.abs(waves / (middle.length / SAMPLE_RATE) - 150) < 4, `${waves} waves`);
+    const loudness = Math.sqrt(middle.reduce((sum, x) => sum + x * x, 0) / middle.length);
+    assert.ok(Math.abs(loudness - 0.5 * Math.SQRT1_2) < 0.02, `loudness ${loudness}`);
+  }
+  assert.equal(stretch(tone, 1), tone);
+});
+
+test("keeps the chapters of a book together", () => {
   const chapter = (track: number, album = "Sách") => ({ ...EMPTY, album, track });
   const works: [string, Work][] = [["1", chapter(4)], ["2", chapter(1)], ["3", chapter(2)], ["4", chapter(9, "Khác")], ["5", chapter(1)], ["6", chapter(2)], ["7", EMPTY], ["8", EMPTY]];
-  const next = (id: string) => nextChapter(works, id);
-  assert.deepEqual(["2", "3", "5", "6", "1", "4", "7"].map(next), ["3", "1", "6", "1", undefined, undefined, undefined]);
+  assert.deepEqual(groupBooks(works), [["2", "3", "1"], ["4"], ["5", "6"], ["7"], ["8"]]); // opened twice, and the last two are not chapters
 });
 
 test("files with the same name get a number", () => {
