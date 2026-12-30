@@ -1,9 +1,9 @@
-import { LoaderCircle, Pause, Play } from "lucide-react";
+import { Gauge, LoaderCircle, type LucideIcon, Moon, Pause, Play } from "lucide-react";
 import { type ReactNode, type Ref, useEffect, useEffectEvent, useImperativeHandle, useMemo, useState } from "react";
 import { SAMPLE_RATE, type Tags } from "@/lib/audio";
 import { Engine, type Mode } from "@/lib/engine";
 import { t } from "@/lib/i18n";
-import { loadPlace, savePlace } from "@/lib/saved";
+import { RATES, loadPlace, loadRate, savePlace, saveRate } from "@/lib/saved";
 import type { Cue } from "@/lib/script";
 import { type Clips, type Music, type Step, durationOf, stepAt } from "@/lib/timeline";
 
@@ -12,8 +12,11 @@ const PEAKS_PER_SECOND = 50;
 
 export type PlayerHandle = { playCue(cue: number): void; toggle(): void; skip(by: number): void };
 
-/** Someone who would rather not wait is not asked again in the next chapter. */
-const visit = { isEager: false };
+/** When to stop by itself: a time, or the end of the script. */
+type Sleep = number | "end" | null;
+
+/** These go on in the next chapter. Someone who would rather not wait is not asked again. */
+const visit: { isEager: boolean; sleep: Sleep } = { isEager: false, sleep: null };
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
@@ -50,15 +53,20 @@ export function Player(props: {
   onTime(cue: number, ratio: number): void;
   /** Start from the beginning, because the chapter before this one ended. */
   autoPlay: boolean;
-  onEnd(): void;
+  /** `isSleeping` when nothing should play after it. */
+  onEnd(isSleeping: boolean): void;
+  /** Every line is ready and someone is listening, so there is time for the next chapter. Returns how to stop. */
+  onSpare(): () => void;
   children: ReactNode;
 }) {
-  const { ref, id, tags, steps, clips, cues, colors, music, volume, isRecording, slowness, onNeed, onTime, autoPlay, onEnd, children } = props;
+  const { ref, id, tags, steps, clips, cues, colors, music, volume, isRecording, slowness, onNeed, onTime, autoPlay, onEnd, onSpare, children } = props;
   const [engine] = useState(() => new Engine(...loadPlace(id)));
   const [mode, setMode] = useState<Mode>("idle");
   const [time, setTime] = useState(0);
   const [wait, setWait] = useState(0);
   const [isEager, setIsEager] = useState(visit.isEager);
+  const [rate, setRate] = useState(loadRate);
+  const [sleep, setSleep] = useState(visit.sleep);
   const duration = durationOf(steps);
 
   useEffect(() => {
@@ -66,10 +74,28 @@ export function Player(props: {
     engine.onPlace = (step, offset) => savePlace(id, step, offset);
     return () => engine.close();
   }, [engine, id]);
+  function changeSleep(next: Sleep) {
+    visit.sleep = next;
+    setSleep(next);
+  }
+  const onFinish = useEffectEvent(() => {
+    const isSleeping = sleep === "end";
+    if (isSleeping) changeSleep(null);
+    onEnd(isSleeping);
+  });
   useEffect(() => {
-    engine.onEnd = onEnd;
-  }, [engine, onEnd]);
-  useEffect(() => engine.update({ steps, clips, music, volume, slowness, isEager }), [engine, steps, clips, music, volume, slowness, isEager]);
+    engine.onEnd = () => onFinish();
+  }, [engine]);
+  const onSleep = useEffectEvent(() => {
+    engine.pause();
+    changeSleep(null);
+  });
+  useEffect(() => {
+    if (typeof sleep !== "number") return;
+    const timer = setTimeout(() => onSleep(), sleep - Date.now());
+    return () => clearTimeout(timer);
+  }, [sleep]);
+  useEffect(() => engine.update({ steps, clips, music, volume, slowness, isEager, rate }), [engine, steps, clips, music, volume, slowness, isEager, rate]);
   // Recording was stopped or failed, so the line we wait for is not coming.
   useEffect(() => {
     // Ask the engine, not `mode`: the last line may have arrived and started in this same update.
@@ -89,7 +115,13 @@ export function Player(props: {
     };
     show();
     return () => cancelAnimationFrame(frame);
-  }, [engine, mode, steps, slowness, isEager, onTime]);
+  }, [engine, mode, steps, slowness, isEager, rate, onTime]);
+
+  const isSpare = mode === "playing" && steps.every((s) => clips[s.key]);
+  const startSpare = useEffectEvent(onSpare);
+  useEffect(() => {
+    if (isSpare) return startSpare();
+  }, [isSpare]);
 
   function play(step: number, offset?: number) {
     engine.play(step, offset);
@@ -119,7 +151,7 @@ export function Player(props: {
 
   // The buttons on the lock screen, the keyboard and headphones.
   function showPosition() {
-    navigator.mediaSession?.setPositionState({ duration, position: Math.min(engine.time, duration) });
+    navigator.mediaSession?.setPositionState({ duration, playbackRate: rate, position: Math.min(engine.time, duration) });
   }
   const onButton = useEffectEvent(({ action, seekTime }: MediaSessionActionDetails) => {
     if (action === "previoustrack") skip(-1);
@@ -146,7 +178,7 @@ export function Player(props: {
   useEffect(() => {
     if (navigator.mediaSession) navigator.mediaSession.playbackState = mode === "idle" ? "paused" : "playing";
     onPlayback();
-  }, [mode, duration]);
+  }, [mode, duration, rate]);
 
   const bars = useMemo(() => {
     const size = duration / BARS;
@@ -225,8 +257,49 @@ export function Player(props: {
         <p className="text-xs tabular-nums sm:text-sm">
           {clock(time)} / {clock(duration)}
         </p>
+        <div className="flex gap-3">
+          <Setting
+            Icon={Gauge}
+            label={t("Tốc độ nghe")}
+            hint={t("Chỉ đổi khi nghe, tệp tải về giữ tốc độ cũ")}
+            value={String(rate)}
+            options={RATES.map((r) => [String(r), `${r}×`])}
+            onChange={(value) => {
+              setRate(Number(value));
+              saveRate(Number(value));
+            }}
+          />
+          <Setting
+            Icon={Moon}
+            label={t("Hẹn giờ tắt")}
+            value={String(sleep ?? "")}
+            options={[
+              ["", t("Không hẹn")],
+              ...(typeof sleep === "number" ? [[String(sleep), t("Tắt lúc {time}", { time: new Date(sleep).toLocaleTimeString("sv", { hour: "2-digit", minute: "2-digit" }) })]] : []),
+              ...[15, 30, 60].map((n) => [String(n), t("{n} phút", { n })]),
+              ["end", t("Khi hết bài")],
+            ]}
+            onChange={(value) => changeSleep(value === "end" ? value : value ? Date.now() + Number(value) * 60_000 : null)}
+          />
+        </div>
         <div className="ml-auto flex gap-2">{children}</div>
       </div>
     </>
+  );
+}
+
+function Setting(props: { Icon: LucideIcon; label: string; hint?: string; value: string; options: string[][]; onChange(value: string): void }) {
+  const { Icon, label, hint, value, options, onChange } = props;
+  return (
+    <label title={hint ?? label} className="flex items-center gap-1.5 text-xs sm:text-sm">
+      <Icon />
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="field-sizing-content cursor-pointer rounded-sm bg-[#16212c] py-2 text-white">
+        {options.map(([id, text]) => (
+          <option key={id} value={id}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }

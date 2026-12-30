@@ -38,7 +38,9 @@ Mỗi nhân vật một giọng, chạy ngay trong trình duyệt, kịch bản 
 - **12 hiệu ứng** và âm thanh nền dưới lời đọc, do ứng dụng tự tạo, không dùng bản thu của ai.
 - **Nhạc nền** tự nhỏ lại khi có người nói.
 - **Nghe ngay khi đang tạo**, bấm vào câu bất kỳ để nghe từ đó. Máy chậm thì ứng dụng tạo sẵn một đoạn để đọc không bị ngắt.
-- **Nhớ chỗ đang nghe** của từng bài. Nghe hết một chương sách thì tự sang chương sau.
+- **Nhớ chỗ đang nghe** của từng bài. Nghe hết một chương sách thì tự sang chương sau, đã được tạo sẵn trong lúc bạn nghe.
+- **Tốc độ nghe** từ 0.75× đến 2×, đổi ngay lúc đang nghe mà giọng không bị cao hay trầm đi.
+- **Hẹn giờ tắt** sau 15, 30, 60 phút hoặc khi hết bài.
 - **Điều khiển từ màn hình khóa** và nút trên tai nghe: nghe, dừng, câu trước, câu sau.
 
 ### Xuất tệp
@@ -56,7 +58,7 @@ Mỗi nhân vật một giọng, chạy ngay trong trình duyệt, kịch bản 
 - **7 bài mẫu**: truyện kể, podcast, học ngoại ngữ, cổ tích, quảng cáo, chuyện ma, thư giãn.
 - **Tập tiếp theo** mở bài mới với cùng giọng, nhạc và ảnh.
 - **Mở tệp** `.txt`, `.docx`, `.srt`.
-- **Mở sách** `.epub`: chọn một giọng cho cả cuốn, mỗi chương thành một bài riêng, tải cả cuốn thành nhiều tệp MP3 trong một lượt.
+- **Mở sách** `.epub`: chọn một giọng cho cả cuốn, mỗi chương thành một bài riêng, gom chung dưới tên sách và mở lại đúng chương đang nghe. Tải cả cuốn thành nhiều tệp MP3 trong một lượt.
 - **Tự lưu** trong trình duyệt. Xóa một hoặc nhiều bài, nhầm thì bấm **Hoàn tác**.
 - **Dung lượng**: xem trình duyệt đang giữ bao nhiêu, dọn bộ giọng, câu đã tạo và bản tự thu không còn dùng.
 - **Sao lưu** tất cả thành một tệp zip, hoặc **chia sẻ** một bài bằng link. Nội dung nằm trong link, không qua server.

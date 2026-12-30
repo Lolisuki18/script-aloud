@@ -5,6 +5,7 @@ import { download } from "@/lib/download";
 import { t } from "@/lib/i18n";
 import { BATCH_ID, type Media, type Slot, loadMedia, saveMedia } from "@/lib/media";
 import { explain } from "@/lib/report";
+import type { Shelved } from "@/lib/saved";
 import type { useSpeech } from "@/lib/use-speech";
 import { numberTwins, zip } from "@/lib/zip";
 import { Checklist } from "./checklist";
@@ -13,7 +14,7 @@ import { fileName } from "./export-dialog";
 import { Report } from "./report";
 
 /** Makes the MP3 files of several scripts in one go. Stopping or closing it saves what is finished. */
-export function BatchDialog({ titles, speech, onClose }: { titles: Record<string, string>; speech: ReturnType<typeof useSpeech>; onClose(): void }) {
+export function BatchDialog({ titles, books, speech, onClose }: { titles: Record<string, string>; books: Shelved[]; speech: ReturnType<typeof useSpeech>; onClose(): void }) {
   const ids = Object.keys(titles); // oldest first, like episodes
   const [chosen, setChosen] = useState<string[]>([]);
   const [now, setNow] = useState<{ title: string; ratio: number; finished: number } | null>(null);
@@ -109,7 +110,7 @@ export function BatchDialog({ titles, speech, onClose }: { titles: Record<string
           </div>
         </div>
       )}
-      <Checklist titles={titles} chosen={chosen} disabled={!!now} onChange={setChosen} />
+      <Checklist titles={titles} books={books} chosen={chosen} disabled={!!now} onChange={setChosen} />
       <div className="sticky -bottom-4 -mx-5 -mb-4 border-t border-rule bg-paper px-5 py-4 text-sm">
         {now ? (
           <>
