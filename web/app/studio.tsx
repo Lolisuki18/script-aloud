@@ -88,8 +88,8 @@ function silenceFor(text: string) {
   return silence;
 }
 
-export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>; onTitle(title: string): void; autoPlay: boolean; onEnd(): void }) {
-  const { id, speech, onTitle, autoPlay, onEnd } = props;
+export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>; onTitle(title: string): void; autoPlay: boolean; onEnd(isSleeping: boolean): void; onSpare(): () => void }) {
+  const { id, speech, onTitle, autoPlay, onEnd, onSpare } = props;
   const [work, setWork] = useState(() => loadWork(id));
   const { name, script, oneVoice, edits, readings, gap, study, volume, videoStyle } = work;
   const [known, setKnown] = useState(loadKnown);
@@ -643,8 +643,9 @@ export function Studio(props: { id: string; speech: ReturnType<typeof useSpeech>
               onNeed={record}
               onTime={paint}
               autoPlay={autoPlay}
+              onSpare={onSpare}
               // The next chapter replaces this page, so not while someone is working on it.
-              onEnd={() => !isSaving && !document.querySelector("dialog[open]") && document.activeElement !== sheet.current && onEnd()}
+              onEnd={(isSleeping) => !isSaving && !document.querySelector("dialog[open]") && document.activeElement !== sheet.current && onEnd(isSleeping)}
             >
               <button type="button" aria-label={t("Tải MP3")} disabled={isSaving} onClick={quickSave} className={saveButton}>
                 {isSaving ? <LoaderCircle className="motion-safe:animate-spin" /> : <Download />}

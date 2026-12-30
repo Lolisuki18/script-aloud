@@ -54,6 +54,36 @@ export function cleanEdges(audio: Float32Array, frames: number[], tokens: number
   return out;
 }
 
+/** Reads faster or slower at the same pitch. Short pieces overlap, each moved a little so that its waves continue those of the piece before (WSOLA). */
+export function stretch(audio: Float32Array<ArrayBuffer>, rate: number): Float32Array<ArrayBuffer> {
+  if (rate === 1) return audio;
+  const hop = SAMPLE_RATE * 0.015;
+  const reach = SAMPLE_RATE * 0.01; // the lowest voices repeat every 12 ms or so
+  const source = new Float32Array(audio.length + 3 * (hop + reach));
+  source.set(audio, reach);
+  const out = new Float32Array(Math.round(audio.length / rate));
+  let from = reach;
+  for (let at = 0; at < out.length; at += hop) {
+    if (at) {
+      const follow = from + hop;
+      const middle = reach + Math.round(at * rate);
+      let best = -Infinity;
+      for (let start = middle - reach; start <= middle + reach; start += 2) {
+        let match = 0;
+        let power = 1e-6;
+        for (let i = 0; i < 2 * hop; i += 4) {
+          match += source[follow + i] * source[start + i];
+          power += source[start + i] ** 2;
+        }
+        const score = match / Math.sqrt(power);
+        if (score > best) [best, from] = [score, start];
+      }
+    }
+    for (let i = 0; i < 2 * hop && at + i < out.length; i++) out[at + i] += source[from + i] * (at || i >= hop ? 0.5 - 0.5 * Math.cos((Math.PI * i) / hop) : 1);
+  }
+  return out;
+}
+
 /** Cut silence at both ends, keeping 40 ms. */
 export function trimSilence(audio: Float32Array): Float32Array {
   const keep = SAMPLE_RATE * 0.04;

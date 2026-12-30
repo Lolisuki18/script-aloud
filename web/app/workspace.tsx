@@ -3,6 +3,7 @@
 import { Archive, BookOpen, CopyPlus, Download, FolderOpen, HardDrive, Link, ListChecks, ListX, Plus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { makeBackup, readBackup } from "@/lib/backup";
+import { prepare } from "@/lib/batch";
 import { loadClip, saveClip } from "@/lib/clips";
 import { download } from "@/lib/download";
 import { type Book, readBook } from "@/lib/epub";
@@ -11,7 +12,7 @@ import { readScriptFile } from "@/lib/import";
 import { BATCH_ID, KNOWN_ID, type Media, deleteMedia, loadMedia, saveMedia } from "@/lib/media";
 import { explain } from "@/lib/report";
 import { firstScript, samples } from "@/lib/samples";
-import { EMPTY, type Role, type Work, deleteWork, loadKnown, loadShelf, loadWork, newId, nextChapter, nextEpisode, recognise, rememberOpen, saveKnown, saveWork, titleOf } from "@/lib/saved";
+import { EMPTY, type Role, type Work, chapterTitle, deleteWork, loadKnown, loadShelf, loadWork, newId, nextEpisode, recognise, rememberOpen, resume, saveKnown, saveWork, shelve, titleOf } from "@/lib/saved";
 import { NARRATOR } from "@/lib/script";
 import { fromHash, isShared, toHash } from "@/lib/share";
 import { useSpeech } from "@/lib/use-speech";
@@ -57,11 +58,22 @@ export function Workspace() {
     say("");
   }
 
-  function playNext() {
-    const next = nextChapter(Object.keys(shelf.titles).map((id) => [id, loadWork(id)]), shelf.open);
+  const books = shelve(shelf.titles);
+  const openBook = books.find((b) => b.ids.includes(shelf.open))!;
+  const findNext = (): string | undefined => openBook.ids[openBook.ids.indexOf(shelf.open) + 1];
+  function prepareNext() {
+    let isStopped = false;
+    const next = findNext();
+    if (next) void prepare(loadWork(next), speech.say, () => isStopped);
+    return () => {
+      isStopped = true;
+    };
+  }
+  function playNext(isSleeping: boolean) {
+    const next = findNext();
     if (!next) return;
     open(next);
-    setAutoPlay(next);
+    if (!isSleeping) setAutoPlay(next);
   }
 
   /** Adds scripts with their music and pictures, and opens the last one. A script that is already here is not added twice.
@@ -242,18 +254,30 @@ export function Workspace() {
       <div className="mx-auto mb-4 flex max-w-6xl flex-wrap items-center gap-2 px-4 text-sm sm:px-6">
         <select
           aria-label={t("Bài đang mở")}
-          value={shelf.open}
-          onChange={(e) => open(e.target.value)}
-          className="min-w-0 flex-1 rounded-md border border-rule bg-paper px-3 py-2 sm:w-72 sm:flex-none"
+          value={openBook.ids[0]}
+          onChange={(e) => open(resume(books.find((b) => b.ids[0] === e.target.value)!))}
+          className="min-w-0 flex-1 rounded-md border border-rule bg-paper px-3 py-2 sm:w-60 sm:flex-none"
         >
-          {Object.entries(shelf.titles)
-            .reverse()
-            .map(([id, title]) => (
+          {books.toReversed().map(({ name, ids }) => (
+            <option key={ids[0]} value={ids[0]}>
+              {ids.length > 1 ? t("{book} ({n} chương)", { book: name, n: ids.length }) : name}
+            </option>
+          ))}
+        </select>
+        {openBook.ids.length > 1 && (
+          <select
+            aria-label={t("Chương đang mở")}
+            value={shelf.open}
+            onChange={(e) => open(e.target.value)}
+            className="min-w-0 rounded-md border border-rule bg-paper px-3 py-2 max-sm:order-last max-sm:w-full sm:w-52"
+          >
+            {openBook.ids.map((id) => (
               <option key={id} value={id}>
-                {title}
+                {chapterTitle(id, shelf.titles[id])}
               </option>
             ))}
-        </select>
+          </select>
+        )}
         <button type="button" onClick={() => add([EMPTY], { allowCopy: true })} className={button}>
           <Plus className="max-sm:my-0.5" />
           <span className="max-sm:sr-only">{t("Bài mới")}</span>
@@ -323,12 +347,14 @@ export function Workspace() {
         speech={speech}
         autoPlay={autoPlay === shelf.open}
         onEnd={playNext}
+        onSpare={prepareNext}
         onTitle={(title) => setShelf((s) => (s.titles[s.open] === title ? s : { ...s, titles: { ...s.titles, [s.open]: title } }))}
       />
-      {isBatch && <BatchDialog titles={shelf.titles} speech={speech} onClose={() => setIsBatch(false)} />}
+      {isBatch && <BatchDialog titles={shelf.titles} books={books} speech={speech} onClose={() => setIsBatch(false)} />}
       {isDeleting && (
         <DeleteDialog
           titles={shelf.titles}
+          books={books}
           onDelete={(ids) => {
             setIsDeleting(false);
             void remove(ids);
