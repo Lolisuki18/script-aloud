@@ -293,7 +293,7 @@ function Setting(props: { Icon: LucideIcon; label: string; hint?: string; value:
   return (
     <label title={hint ?? label} className="flex items-center gap-1.5 text-xs sm:text-sm">
       <Icon />
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="field-sizing-content cursor-pointer rounded-sm bg-[#16212c] py-2 text-white">
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} className="field-sizing-content cursor-pointer rounded-sm bg-transparent py-2 text-white [&>option]:bg-[#16212c]">
         {options.map(([id, text]) => (
           <option key={id} value={id}>
             {text}
