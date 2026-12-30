@@ -114,3 +114,23 @@ export function makeSound(name: string): Sound {
   const level = (STEADY.has(name) ? 0.25 : 0.45) / peak;
   return sound.map((x) => x * level);
 }
+
+/** Seconds in which a steady sound rises and falls. */
+const RAMP: Record<string, number> = { rain: 0.8, wind: 1.2, waves: 0.4, applause: 0.9 };
+const TAKES = 4;
+const UNDER_SPEECH = 0.5;
+const loops = new Map<string, Sound>();
+
+/** A quieter version that repeats without a seam. */
+export function loopOf(name: string): Sound {
+  let loop = loops.get(name);
+  if (!loop) {
+    // Each take starts while the one before it fades. Noise differs every time, so the repeat is hard to hear.
+    const takes = Array.from({ length: TAKES }, () => makeSound(name));
+    const step = takes[0].length - Math.round((RAMP[name] ?? 0) * SAMPLE_RATE);
+    loop = new Float32Array(step * TAKES);
+    for (const [n, take] of takes.entries()) for (let i = 0; i < take.length; i++) loop[(n * step + i) % loop.length] += take[i] * UNDER_SPEECH;
+    loops.set(name, loop);
+  }
+  return loop;
+}

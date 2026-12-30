@@ -2,6 +2,7 @@
   "name": "script-aloud",
   "version": "0.1.0",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "scripts": {
     "predev": "node scripts/copy-espeak.mjs",
     "dev": "next dev",
@@ -14,6 +15,7 @@
   "dependencies": {
     "@breezystack/lamejs": "^1.2.7",
     "espeak-ng": "^1.0.2",
+    "lucide-react": "^1.95.0",
     "mediabunny": "^1.66.8",
     "next": "16.5.3",
     "onnxruntime-web": "^1.31.1",

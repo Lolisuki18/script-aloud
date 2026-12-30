@@ -54,6 +54,36 @@ export function cleanEdges(audio: Float32Array, frames: number[], tokens: number
   return out;
 }
 
+/** Reads faster or slower at the same pitch. Short pieces overlap, each moved a little so that its waves continue those of the piece before (WSOLA). */
+export function stretch(audio: Float32Array<ArrayBuffer>, rate: number): Float32Array<ArrayBuffer> {
+  if (rate === 1) return audio;
+  const hop = SAMPLE_RATE * 0.015;
+  const reach = SAMPLE_RATE * 0.01; // the lowest voices repeat every 12 ms or so
+  const source = new Float32Array(audio.length + 3 * (hop + reach));
+  source.set(audio, reach);
+  const out = new Float32Array(Math.round(audio.length / rate));
+  let from = reach;
+  for (let at = 0; at < out.length; at += hop) {
+    if (at) {
+      const follow = from + hop;
+      const middle = reach + Math.round(at * rate);
+      let best = -Infinity;
+      for (let start = middle - reach; start <= middle + reach; start += 2) {
+        let match = 0;
+        let power = 1e-6;
+        for (let i = 0; i < 2 * hop; i += 4) {
+          match += source[follow + i] * source[start + i];
+          power += source[start + i] ** 2;
+        }
+        const score = match / Math.sqrt(power);
+        if (score > best) [best, from] = [score, start];
+      }
+    }
+    for (let i = 0; i < 2 * hop && at + i < out.length; i++) out[at + i] += source[from + i] * (at || i >= hop ? 0.5 - 0.5 * Math.cos((Math.PI * i) / hop) : 1);
+  }
+  return out;
+}
+
 /** Cut silence at both ends, keeping 40 ms. */
 export function trimSilence(audio: Float32Array): Float32Array {
   const keep = SAMPLE_RATE * 0.04;
@@ -179,13 +209,26 @@ export const breathe = () =>
     port2.postMessage(null);
   });
 
-export async function encodeMp3(audio: Float32Array): Promise<Blob> {
+export type Tags = { title: string; album?: string; track?: number };
+
+/** What a music app shows, written as ID3 2.3, the version that every player reads. */
+export function id3({ title, album, track }: Tags): Uint8Array<ArrayBuffer> {
+  const frames = Object.entries({ TIT2: title, TALB: album, TRCK: track }).flatMap(([id, value]) => {
+    if (!value) return [];
+    const text = [1, 0xff, 0xfe, ...`${value}`.split("").flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])]; // UTF-16
+    return [...new TextEncoder().encode(id), 0, 0, text.length >> 8, text.length & 255, 0, 0, ...text];
+  });
+  const size = [21, 14, 7, 0].map((shift) => (frames.length >> shift) & 127);
+  return new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, ...size, ...frames]);
+}
+
+export async function encodeMp3(audio: Float32Array, tags: Tags): Promise<Blob> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const encoder = new Mp3Encoder(1, SAMPLE_RATE, 96);
-  const pcm = toPcm16(audio);
-  const chunks: BlobPart[] = [];
-  for (let i = 0; i < pcm.length; i += 1152 * 200) {
-    chunks.push(new Uint8Array(encoder.encodeBuffer(pcm.subarray(i, i + 1152 * 200))));
+  const chunks: BlobPart[] = [id3(tags)];
+  for (let i = 0; i < audio.length; i += 1152 * 200) {
+    // Converted in pieces: a second copy of an hour of sound would take 170 MB.
+    chunks.push(new Uint8Array(encoder.encodeBuffer(toPcm16(audio.subarray(i, i + 1152 * 200)))));
     await breathe();
   }
   chunks.push(new Uint8Array(encoder.flush()));

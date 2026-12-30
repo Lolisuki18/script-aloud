@@ -1,8 +1,11 @@
+import { ChevronLeft, ChevronRight, Mic, Square, Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { decodeMusic, encodeWav, tidyVoice } from "@/lib/audio";
 import { t } from "@/lib/i18n";
+import { explain } from "@/lib/report";
 import type { Clips } from "@/lib/timeline";
 import { Dialog } from "./dialog";
+import { Report } from "./report";
 
 /** Read the lines of one role into the microphone, one at a time. */
 export function RecordDialog(props: {
@@ -47,9 +50,9 @@ export function RecordDialog(props: {
       next.start();
       recorder.current = next;
       setPhase("recording");
-    } catch {
+    } catch (e) {
       setPhase("idle");
-      setError(t("Không dùng được micro. Hãy cho phép trang này dùng micro trong trình duyệt rồi thử lại."));
+      setError(explain(t("Không dùng được micro. Hãy cho phép trang này dùng micro trong trình duyệt rồi thử lại."), e));
     }
   }
 
@@ -60,8 +63,7 @@ export function RecordDialog(props: {
       if (voice) await onRecorded(key, voice);
       else setError(t("Không nghe thấy gì. Hãy kiểm tra micro rồi thu lại."));
     } catch (e) {
-      console.error(e);
-      setError(t("Không lưu được câu này. Hãy thu lại."));
+      setError(explain(t("Không lưu được câu này. Hãy thu lại."), e));
     }
     setPhase("idle");
   }
@@ -81,7 +83,7 @@ export function RecordDialog(props: {
     setAt(to);
   }
 
-  const button = "rounded-md border border-ink px-4 py-2.5 text-sm font-semibold hover:bg-desk disabled:opacity-40";
+  const button = "inline-flex items-center gap-2 rounded-md border border-ink px-4 py-2.5 text-sm font-semibold hover:bg-desk disabled:opacity-40";
   const done = lines.filter((l) => clips[l.key]).length;
   return (
     <Dialog title={t("Thu giọng cho {name}", { name: speaker })} onClose={onClose}>
@@ -92,6 +94,7 @@ export function RecordDialog(props: {
       {error && (
         <p role="alert" className="mb-4 text-sm font-medium text-alert">
           {error}
+          <Report error={error} />
         </p>
       )}
       <div className="flex flex-wrap gap-2">
@@ -99,11 +102,13 @@ export function RecordDialog(props: {
           type="button"
           disabled={phase === "saving"}
           onClick={() => (phase === "recording" ? recorder.current!.stop() : start())}
-          className={`min-w-32 rounded-md px-4 py-2.5 text-sm font-semibold text-[#16212c] disabled:opacity-60 ${phase === "recording" ? "bg-[#ff9fc6]" : "bg-[#ffe14d] hover:bg-[#ffeb85]"}`}
+          className={`inline-flex min-w-32 items-center justify-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold text-[#16212c] disabled:opacity-60 ${phase === "recording" ? "bg-[#ff9fc6]" : "bg-[#ffe14d] hover:bg-[#ffeb85]"}`}
         >
+          {phase === "recording" ? <Square className="fill-current" /> : <Mic />}
           {phase === "recording" ? t("Dừng và lưu") : clip ? t("Thu lại") : t("Thu câu này")}
         </button>
         <button type="button" disabled={!clip || phase !== "idle"} onClick={listen} className={button}>
+          <Volume2 />
           {t("Nghe lại")}
         </button>
       </div>
@@ -112,10 +117,12 @@ export function RecordDialog(props: {
       </p>
       <div className="mt-4 flex justify-between gap-2 border-t border-rule pt-4">
         <button type="button" disabled={at === 0 || phase !== "idle"} onClick={() => go(at - 1)} className={button}>
+          <ChevronLeft />
           {t("Câu trước")}
         </button>
         <button type="button" disabled={at === lines.length - 1 || phase !== "idle"} onClick={() => go(at + 1)} className={button}>
           {t("Câu sau")}
+          <ChevronRight />
         </button>
       </div>
     </Dialog>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t, uiLang } from "./i18n";
+import { missingModels } from "./model-files";
 import type { SpeechRequest, WorkerMessage } from "./tts.worker";
 
 type Pending = { resolve(audio: Float32Array<ArrayBuffer>): void; reject(error: Error): void };
@@ -8,8 +9,11 @@ type Pending = { resolve(audio: Float32Array<ArrayBuffer>): void; reject(error: 
 export function useSpeech() {
   const worker = useRef<Worker>(null);
   const pending = useRef<Pending>(null);
+  const making = useRef(new Map<string, Promise<Float32Array<ArrayBuffer>>>());
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const [download, setDownload] = useState<{ loaded: number; total: number } | null>(null);
+  const agreed = useRef(new Set<string>());
+  const [question, setQuestion] = useState<{ megabytes: number; answer(isAllowed: boolean): void } | null>(null);
 
   useEffect(
     () => () => {
@@ -46,12 +50,27 @@ export function useSpeech() {
   // Another script may still be waiting for its last line.
   const say = useCallback(
     (request: SpeechRequest) => {
+      // A chapter can open while its first lines are still being prepared.
+      const key = JSON.stringify(request);
+      const same = making.current.get(key);
+      if (same) return same;
       const answer = queue.current.then(() => ask(request));
-      queue.current = answer.catch(() => {});
+      making.current.set(key, answer);
+      queue.current = answer.catch(() => {}).then(() => making.current.delete(key));
       return answer;
     },
     [ask],
   );
 
-  return { say, download };
+  /** Asks before a large download, because phones may be on mobile data. False if the user would rather not. */
+  const allow = useCallback(async (requests: SpeechRequest[]) => {
+    const missing = (await missingModels(requests.map((r) => r.voice))).filter((m) => !agreed.current.has(m.id));
+    if (!missing.length) return true;
+    const isAllowed = await new Promise<boolean>((answer) => setQuestion({ megabytes: missing.reduce((n, m) => n + m.size, 0), answer }));
+    setQuestion(null);
+    if (isAllowed) missing.forEach((m) => agreed.current.add(m.id));
+    return isAllowed;
+  }, []);
+
+  return { say, download, allow, question };
 }
